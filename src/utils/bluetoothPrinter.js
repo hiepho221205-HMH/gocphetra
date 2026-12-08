@@ -11,6 +11,9 @@ import {
   buildReceiptGraphicThermalBytes,
   buildKitchenTicketGraphicThermalBytes
 } from './thermalCanvasRenderer.js';
+import { Capacitor } from '@capacitor/core';
+import { BleClient } from '@capacitor-community/bluetooth-le';
+import { createCapacitorBleAdapter } from './iosBleBridge.js';
 
 // Target paper width: 57mm / 58mm (standard 32 characters per line in Font A)
 export const LINE_WIDTH_57MM = 32;
@@ -27,6 +30,20 @@ let connectedDevice = null;
 let printCharacteristic = null;
 let pairedDeviceRef = null; // Preserved across idle-disconnects for silent auto-reconnect
 let mockBluetoothAdapter = null; // Mock adapter for automated testing
+let nativeBleAdapter = null;
+
+function getNativeBleAdapter() {
+  if (mockBluetoothAdapter) return null;
+  if (!Capacitor?.isNativePlatform?.()) return null;
+  if (!nativeBleAdapter) {
+    nativeBleAdapter = createCapacitorBleAdapter({
+      isNativePlatform: () => Capacitor.isNativePlatform(),
+      BleClient,
+      onDisconnectCallback: onGattDisconnected
+    });
+  }
+  return nativeBleAdapter;
+}
 
 // Reactive State Machine
 let currentPrinterState = 'disconnected'; // 'unsupported' | 'disconnected' | 'connecting' | 'reconnecting' | 'connected' | 'printing' | 'error'
@@ -81,6 +98,11 @@ export function scheduleAutoRelease(delayMs = 1000) {
       if (mockBluetoothAdapter?.disconnect) {
         mockBluetoothAdapter.disconnect();
       }
+      const nativeBle = getNativeBleAdapter();
+      if (nativeBle?.isConnected()) {
+        console.info('[Capacitor BLE] Tự động ngắt kết nối sau 1s để nhường máy in cho thiết bị khác.');
+        nativeBle.disconnect({ clearSaved: false });
+      }
       if (connectedDevice && connectedDevice.gatt?.connected) {
         console.info('[Web Bluetooth] Tự động ngắt kết nối sau 1s để nhường máy in cho thiết bị khác.');
         try {
@@ -100,6 +122,10 @@ export function scheduleAutoRelease(delayMs = 1000) {
 export function isBluetoothSupported() {
   if (mockBluetoothAdapter) {
     return mockBluetoothAdapter.isSupported !== false;
+  }
+  const nativeBle = getNativeBleAdapter();
+  if (nativeBle?.isSupported) {
+    return true;
   }
   return typeof navigator !== 'undefined' && Boolean(navigator.bluetooth);
 }
@@ -383,6 +409,27 @@ export async function ensureConnectedPrinter(options = {}) {
     return { success: true, characteristic: printCharacteristic };
   }
 
+  const nativeBle = getNativeBleAdapter();
+  if (nativeBle) {
+    if (nativeBle.isConnected() && printCharacteristic) {
+      return { success: true, characteristic: printCharacteristic };
+    }
+    if (nativeBle.hasPairedDevice()) {
+      updatePrinterState('reconnecting');
+      const res = await nativeBle.reconnect();
+      if (res.success && res.characteristic) {
+        printCharacteristic = res.characteristic;
+        updatePrinterState('connected');
+        return { success: true, characteristic: printCharacteristic };
+      }
+    }
+    if (options.promptUser) {
+      return connectBluetoothPrinter();
+    }
+    updatePrinterState('disconnected');
+    return { success: false, needPairing: true };
+  }
+
   // 1. Currently active connection
   if (connectedDevice && connectedDevice.gatt && connectedDevice.gatt.connected && printCharacteristic) {
     return { success: true, device: connectedDevice, characteristic: printCharacteristic };
@@ -437,6 +484,23 @@ export async function connectBluetoothPrinter() {
   }
 
   updatePrinterState('connecting');
+
+  const nativeBle = getNativeBleAdapter();
+  if (nativeBle) {
+    try {
+      const res = await nativeBle.connect();
+      printCharacteristic = res.characteristic;
+      updatePrinterState('connected');
+      return {
+        success: true,
+        deviceName: res.deviceName
+      };
+    } catch (err) {
+      console.warn('Lỗi kết nối Capacitor BLE Printer:', err);
+      updatePrinterState('error', err.message);
+      throw err;
+    }
+  }
 
   try {
     const device = await navigator.bluetooth.requestDevice({
@@ -495,6 +559,10 @@ export function disconnectBluetoothPrinter() {
   if (mockBluetoothAdapter?.disconnect) {
     mockBluetoothAdapter.disconnect();
   }
+  const nativeBle = getNativeBleAdapter();
+  if (nativeBle) {
+    nativeBle.disconnect({ clearSaved: true });
+  }
   if (connectedDevice && connectedDevice.gatt?.connected) {
     connectedDevice.gatt.disconnect();
   }
@@ -512,15 +580,22 @@ export function disconnectBluetoothPrinter() {
  */
 export function getBluetoothPrinterStatus() {
   const supported = isBluetoothSupported();
+  const nativeBle = getNativeBleAdapter();
   const connected = Boolean(
     (mockBluetoothAdapter && mockBluetoothAdapter.isConnected) ||
+    (nativeBle && nativeBle.isConnected() && printCharacteristic) ||
     (connectedDevice && connectedDevice.gatt && connectedDevice.gatt.connected && printCharacteristic)
   );
   const savedName = typeof localStorage !== 'undefined' ? localStorage.getItem(BT_STORAGE_KEY) : null;
-  const resolvedName = (mockBluetoothAdapter ? mockBluetoothAdapter.deviceName : null) || connectedDevice?.name || pairedDeviceRef?.name || savedName;
+  const resolvedName =
+    (mockBluetoothAdapter ? mockBluetoothAdapter.deviceName : null) ||
+    nativeBle?.getDeviceName() ||
+    connectedDevice?.name ||
+    pairedDeviceRef?.name ||
+    savedName;
   const activeDeviceName = connected ? (resolvedName || 'Máy in Bluetooth') : resolvedName;
   const autoRelease = isAutoReleaseEnabled();
-  const hasPairedDevice = Boolean(pairedDeviceRef || savedName || mockBluetoothAdapter?.deviceName);
+  const hasPairedDevice = Boolean(pairedDeviceRef || savedName || nativeBle?.hasPairedDevice() || mockBluetoothAdapter?.deviceName);
   const isStandbyReady = supported && !connected && hasPairedDevice && autoRelease;
 
   return {

@@ -17,6 +17,9 @@
 
 import { formatVND } from './currency.js';
 import { formatReceiptDateTime } from './receiptEngine.js';
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 
 const FONT_FAMILY = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
@@ -576,9 +579,37 @@ export async function exportOnlineBillFile(model) {
  * @param {object} model
  * @returns {Promise<string>} downloaded filename
  */
-export async function downloadOnlineBillImage(model) {
-  const blob = await exportOnlineBillBlob(model);
-  const fileName = getOnlineBillFileName(model.orderId || model.order?.id);
+async function blobToBase64(blob) {
+  const buffer = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+export async function shareOrDownloadBillBlob(blob, fileName, deps = {}) {
+  const isNative = deps.isNativePlatform ?? (() => Capacitor?.isNativePlatform?.() ?? false);
+  const fsPlugin = deps.Filesystem ?? Filesystem;
+  const dirEnum = deps.Directory ?? Directory;
+  const sharePlugin = deps.Share ?? Share;
+
+  if (isNative()) {
+    const base64Data = await blobToBase64(blob);
+    const writeResult = await fsPlugin.writeFile({
+      path: fileName,
+      data: base64Data,
+      directory: dirEnum.Cache
+    });
+    await sharePlugin.share({
+      title: fileName,
+      files: [writeResult.uri]
+    });
+    return fileName;
+  }
+
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -588,4 +619,10 @@ export async function downloadOnlineBillImage(model) {
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   return fileName;
+}
+
+export async function downloadOnlineBillImage(model, deps = {}) {
+  const blob = await exportOnlineBillBlob(model);
+  const fileName = getOnlineBillFileName(model.orderId || model.order?.id);
+  return shareOrDownloadBillBlob(blob, fileName, deps);
 }

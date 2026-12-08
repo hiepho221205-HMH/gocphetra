@@ -1,0 +1,8 @@
+{
+  "appId": "vn.gocpos.app",
+  "appName": "GÓC POS",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "automatic"
+  }
+}

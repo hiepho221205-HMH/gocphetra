@@ -1,6 +1,5 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { VitePWA } from 'vite-plugin-pwa'
 
 // Custom Vite plugin to convert render-blocking CSS into high-priority non-blocking preload
 function optimizeCssDeliveryPlugin() {
@@ -26,39 +25,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
-    optimizeCssDeliveryPlugin(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: null, // Defer SW registration in main.jsx to prevent render-blocking
-      manifest: false, // Using public/manifest.webmanifest
-      workbox: {
-        skipWaiting: true,
-        clientsClaim: true,
-        globPatterns: ['**/*.{js,css,html,ico,svg,json,woff2,webp}'],
-        globIgnores: ['**/images/**/*.png'],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-cache',
-              expiration: {
-                maxEntries: 20,
-                maxAgeSeconds: 60 * 60 * 24 * 365 // 1 year
-              },
-              cacheableResponse: {
-                statuses: [0, 200]
-              }
-            }
-          },
-          {
-            // CRITICAL: Live POS orders, payments, and revenue MUST NEVER be cached
-            urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
-            handler: 'NetworkOnly'
-          }
-        ]
-      }
-    })
+    optimizeCssDeliveryPlugin()
   ],
   build: {
     target: 'es2022',
@@ -115,7 +82,7 @@ export default defineConfig({
     }
   },
   server: {
-    port: 3000,
+    port: 3002,
     open: true
   }
 })

@@ -1,9 +1,45 @@
 /**
- * Web Vibration API Utility for Tactile / Haptic Feedback
- * Safe fallback for environments/devices that don't support vibration
+ * Tactile / Haptic Feedback Utility
+ * Uses Capacitor Haptics on native iOS and falls back to Web Vibration API.
  */
+import { Capacitor } from '@capacitor/core';
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 
-export function triggerHaptic(type = 'light') {
+export async function triggerHaptic(type = 'light', deps = {}) {
+  const isNative = deps.isNativePlatform ?? (() => Capacitor?.isNativePlatform?.() ?? false);
+  const hapticsPlugin = deps.Haptics ?? Haptics;
+
+  if (isNative()) {
+    try {
+      switch (type) {
+        case 'light':
+          await hapticsPlugin.impact({ style: ImpactStyle.Light });
+          return;
+        case 'medium':
+          await hapticsPlugin.impact({ style: ImpactStyle.Medium });
+          return;
+        case 'heavy':
+          await hapticsPlugin.impact({ style: ImpactStyle.Heavy });
+          return;
+        case 'success':
+          await hapticsPlugin.notification({ type: NotificationType.Success });
+          return;
+        case 'warning':
+          await hapticsPlugin.notification({ type: NotificationType.Warning });
+          return;
+        case 'error':
+          await hapticsPlugin.notification({ type: NotificationType.Error });
+          return;
+        default:
+          await hapticsPlugin.impact({ style: ImpactStyle.Light });
+          return;
+      }
+    } catch {
+      // Ignore native haptics errors
+    }
+    return;
+  }
+
   if (typeof window === 'undefined' || !('vibrate' in navigator)) {
     return;
   }
