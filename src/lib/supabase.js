@@ -27,9 +27,30 @@ if (!isSupabaseConfigured && typeof window !== 'undefined') {
   );
 }
 
+// Tránh treo NavigatorLock trên iOS Safari / Mobile PWA (WebKit Web Locks bug)
+// bằng khóa tuần tự nhẹ trong bộ nhớ tab hiện tại.
+const inMemoryAuthLocks = new Map();
+async function mobileSafeAuthLock(name, _acquireTimeout, fn) {
+  const prev = inMemoryAuthLocks.get(name) || Promise.resolve();
+  const next = prev.then(() => fn(), () => fn());
+  inMemoryAuthLocks.set(name, next);
+  try {
+    return await next;
+  } finally {
+    if (inMemoryAuthLocks.get(name) === next) {
+      inMemoryAuthLocks.delete(name);
+    }
+  }
+}
+
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseKey, {
-      auth: { persistSession: true },
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+        lock: mobileSafeAuthLock
+      },
       realtime: {
         params: {
           eventsPerSecond: 10
@@ -44,7 +65,7 @@ export const supabase = isSupabaseConfigured
 let activeClientRole = 'staff';
 
 export function setClientSecurityRole(role) {
-  if (['admin', 'manager', 'staff'].includes(role)) {
+  if (['admin', 'manager', 'staff', 'barista'].includes(role)) {
     activeClientRole = role;
   }
 }
@@ -1819,13 +1840,22 @@ export async function cloudRecordAuditLog(log) {
 // AUTHENTICATION & USER PROFILE OPERATIONS (AUTH V1)
 // ============================================================================
 
+export function normalizeLoginEmail(email) {
+  return String(email || '')
+    .normalize('NFC')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
 export async function signInWithEmail(email, password) {
   if (!supabase) {
     return { success: false, error: new Error('Supabase client chưa được cấu hình') };
   }
+  const cleanEmail = normalizeLoginEmail(email);
   try {
     const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
+      email: cleanEmail,
       password
     });
     if (error) {
@@ -1896,10 +1926,15 @@ export async function fetchUserProfileAndRole(userId) {
           supabase.from('user_roles').select('*').eq('user_id', userId).maybeSingle()
         ]);
 
-      if (profileRes?.error && (profileRes.error.code === 'PGRST205' || profileRes.error.message?.includes('schema cache'))) {
+      if (
+        profileRes?.error &&
+        (profileRes.error.code === 'PGRST205' ||
+          profileRes.error.code === '42P01' ||
+          profileRes.error.message?.includes('Could not find the table'))
+      ) {
         schemaCapabilities.profiles = false; persistCapability('profiles', false);
         schemaCapabilities.user_roles = false; persistCapability('user_roles', false);
-      } else {
+      } else if (!profileRes?.error) {
         profileData = profileRes?.data || null;
         roleData = roleRes?.data || null;
       }

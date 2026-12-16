@@ -687,6 +687,7 @@ export function PosProvider({ children }) {
       // Requirement 12 & 26: If account is locked/paused/inactive, reject immediately
       const status = profile?.status || 'active';
       if (status !== 'active') {
+        const lockedMsg = 'Tài khoản đã bị tạm khóa hoặc chưa được cấp quyền truy cập. Vui lòng liên hệ Quản trị viên.';
         clearPersistentSession();
         setLoginSuccessRole(null);
         await signOutUser();
@@ -695,8 +696,8 @@ export function PosProvider({ children }) {
         setCurrentUser(null);
         setCurrentRole(null);
         setCurrentUserProfile(null);
-        setAuthError('Tài khoản đã bị tạm khóa hoặc chưa được cấp quyền truy cập. Vui lòng liên hệ Quản trị viên.');
-        return null;
+        setAuthError(lockedMsg);
+        return { __blockedReason: lockedMsg };
       }
 
       // CHÍNH SÁCH BẢO MẬT & PHÂN QUYỀN RBAC KHẮT KHE (LEAST PRIVILEGE):
@@ -765,23 +766,22 @@ export function PosProvider({ children }) {
       if (!isMounted) return;
       if (currSession?.user) {
         const hydrated = await hydrateUserAndRole(currSession.user, currSession);
-        try {
-          const pendingRole = sessionStorage.getItem('goc_pos_welcome_role');
-          if (pendingRole && hydrated?.role) {
-            setLoginSuccessRole(hydrated.role);
-          }
-        } catch (_) {}
-        try {
-          syncFromCloud(false, false);
-        } catch (_) {}
+        if (hydrated && !hydrated.__blockedReason) {
+          try {
+            const pendingRole = sessionStorage.getItem('goc_pos_welcome_role');
+            if (pendingRole && hydrated?.role) {
+              setLoginSuccessRole(hydrated.role);
+            }
+          } catch (_) {}
+          try {
+            syncFromCloud(false, false);
+          } catch (_) {}
+        }
       } else {
         // Grace Period: Check if persistent session snapshot is valid
         const persistent = loadPersistentSession();
         if (persistent && isSessionGracePeriodValid(persistent)) {
           // Keep active cached user & role - do not wipe!
-          if (typeof navigator !== 'undefined' && navigator.onLine) {
-            supabase?.auth?.refreshSession().catch(() => {});
-          }
         } else {
           setSession(null);
           setAuthUser(null);
@@ -885,10 +885,18 @@ export function PosProvider({ children }) {
     setAuthError(null);
     const res = await signInWithEmail(email, password);
     if (!res.success) {
-      let msg = res.message || 'Đăng nhập thất bại';
-      if (msg.includes('Invalid login credentials') || msg.includes('invalid_grant')) {
+      const rawMsg = String(res.message || '');
+      const lower = rawMsg.toLowerCase();
+      let msg = rawMsg || 'Đăng nhập thất bại';
+      if (lower.includes('invalid login credentials') || lower.includes('invalid_grant')) {
         msg = 'Email hoặc mật khẩu không chính xác';
-      } else if (msg.includes('rate limit') || msg.includes('Too many requests')) {
+      } else if (lower.includes('email not confirmed')) {
+        msg = 'Tài khoản chưa được xác nhận email. Vui lòng liên hệ Quản trị viên.';
+      } else if (lower.includes('load failed') || lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('network request failed')) {
+        msg = 'Không thể kết nối máy chủ xác thực. Vui lòng kiểm tra WiFi/4G hoặc thử tắt chặn theo dõi trên trình duyệt.';
+      } else if (lower.includes('lock') || lower.includes('abort')) {
+        msg = 'Trình duyệt đang đồng bộ phiên làm việc. Vui lòng bấm Đăng nhập lại.';
+      } else if (lower.includes('rate limit') || lower.includes('too many requests')) {
         msg = 'Quá nhiều yêu cầu đăng nhập. Vui lòng thử lại sau vài phút.';
       }
       setAuthError(msg);
@@ -896,8 +904,10 @@ export function PosProvider({ children }) {
     }
 
     const hydrated = await hydrateUserAndRole(res.user, res.session);
-    if (!hydrated) {
-      return { success: false, message: authError || 'Tài khoản không đủ quyền truy cập hệ thống' };
+    if (!hydrated || hydrated.__blockedReason) {
+      const blockedMsg = hydrated?.__blockedReason || 'Tài khoản không đủ quyền truy cập hệ thống';
+      setAuthError(blockedMsg);
+      return { success: false, message: blockedMsg };
     }
 
     setLoginSuccessRole(hydrated.role);

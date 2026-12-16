@@ -62,6 +62,8 @@ test('TASK: REDESIGN LOGIN PAGE — GÓC POS', async (t) => {
     assert.ok(loginPageSrc.includes('data-testid="login-submit-button"'), 'Must preserve submit button data-testid');
     assert.ok(loginPageSrc.includes('autoComplete="email"'), 'Email input must support autocomplete');
     assert.ok(loginPageSrc.includes('autoComplete="current-password"'), 'Password input must support autocomplete');
+    assert.ok(loginPageSrc.includes('autoCapitalize="none"'), 'Mobile inputs must disable auto-capitalize');
+    assert.ok(loginPageSrc.includes('autoCorrect="off"'), 'Mobile inputs must disable autocorrect');
     assert.ok(loginPageSrc.includes('Quên mật khẩu?'), 'Must have forgot password button');
   });
 

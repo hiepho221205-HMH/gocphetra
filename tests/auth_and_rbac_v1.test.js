@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { resolveEnvMode, loadEnvByMode } from '../scripts/lib/envLoader.mjs';
 
@@ -203,6 +205,29 @@ describe('GÓC POS - Internal Authentication & RBAC V1 Comprehensive Test Suite'
       assert.equal(mockStore.userProfiles[activeId].avatarUrl, newAvatar);
       // Verify Staff List roster source
       assert.equal(mockStore.staffList.find((s) => s.id === activeId).avatarUrl, newAvatar);
+    });
+  });
+
+  // =========================================================================
+  // 6. MOBILE AUTH RESILIENCE (WEB LOCKS, KEYBOARD AUTOCAP, LOCKOUT RESET)
+  // =========================================================================
+  describe('6. Mobile Auth Resilience & Error Diagnostics', () => {
+    it('6.1 - normalizeLoginEmail loại bỏ zero-width char, khoảng trắng và chữ hoa từ bàn phím điện thoại', async () => {
+      const { normalizeLoginEmail } = await import('../src/lib/supabase.js');
+      assert.equal(normalizeLoginEmail('  Staff01@GocPos.vn\u200B '), 'staff01@gocpos.vn');
+      assert.equal(normalizeLoginEmail('\uFEFFAdmin01@gocpos.vn'), 'admin01@gocpos.vn');
+    });
+
+    it('6.2 - Supabase client sử dụng mobileSafeAuthLock thay vì navigator.locks mặc định', () => {
+      const supabaseSrc = fs.readFileSync(path.resolve('src/lib/supabase.js'), 'utf-8');
+      assert.ok(supabaseSrc.includes('lock: mobileSafeAuthLock'));
+      assert.ok(supabaseSrc.includes('detectSessionInUrl: false'));
+    });
+
+    it('6.3 - LoginPage reset failedAttempts về 0 sau khi hết thời gian khóa 30s', () => {
+      const loginSrc = fs.readFileSync(path.resolve('src/components/auth/LoginPage.jsx'), 'utf-8');
+      assert.ok(loginSrc.includes('setFailedAttempts(0);'));
+      assert.ok(loginSrc.includes("sessionStorage.removeItem('goc_login_failed_attempts')"));
     });
   });
 });

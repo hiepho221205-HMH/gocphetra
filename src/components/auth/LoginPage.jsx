@@ -41,8 +41,10 @@ export default function LoginPage() {
         setLockoutTimer((prev) => {
           if (prev <= 1) {
             clearInterval(timer);
+            setFailedAttempts(0);
             try {
               sessionStorage.removeItem('goc_login_lockout_until');
+              sessionStorage.removeItem('goc_login_failed_attempts');
             } catch (_) {}
             return 0;
           }
@@ -59,7 +61,11 @@ export default function LoginPage() {
 
     triggerHaptic('medium');
     setErrorMessage('');
-    const trimmedEmail = email.trim();
+    const trimmedEmail = email
+      .normalize('NFC')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .trim()
+      .toLowerCase();
 
     if (!trimmedEmail) {
       setErrorMessage('Vui lòng nhập địa chỉ email');
@@ -114,7 +120,7 @@ export default function LoginPage() {
     <main
       id="main-content"
       tabIndex="-1"
-      className="relative min-h-[100dvh] w-full flex flex-col items-center justify-between p-3 sm:p-5 font-sans select-none overflow-x-hidden overflow-y-auto"
+      className="relative h-full min-h-[100dvh] w-full flex flex-col items-center justify-between p-3 sm:p-5 font-sans overflow-x-hidden overflow-y-auto"
       style={{
         paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0.75rem))',
         paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0.75rem))'
@@ -230,7 +236,11 @@ export default function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="nhanvien@gocpos.vn"
+                  inputMode="email"
                   autoComplete="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   disabled={isSubmitting || lockoutTimer > 0}
                   className="w-full pl-9 pr-3 py-2.5 login-input-3d text-[#1F2A24] text-xs sm:text-sm font-medium placeholder:text-[#95A59C]"
                 />
@@ -266,6 +276,9 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••"
                   autoComplete="current-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   disabled={isSubmitting || lockoutTimer > 0}
                   className="w-full pl-9 pr-10 py-2.5 login-input-3d text-[#1F2A24] text-xs sm:text-sm font-medium placeholder:text-[#95A59C]"
                 />
