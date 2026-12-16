@@ -46,7 +46,9 @@ const testFiles = [
   path.join(__dirname, 'bluetooth_print_queue_and_resilience.test.js'),
   path.join(__dirname, 'barista_kds_feature.test.js'),
   path.join(__dirname, 'page_header_and_profile.test.js'),
-  path.join(__dirname, 'persistent_session_update.test.js')
+  path.join(__dirname, 'persistent_session_update.test.js'),
+  path.join(__dirname, 'attendance_payroll_engine.test.js'),
+  path.join(__dirname, 'attendance_rbac_and_ui.test.js')
 ];
 
 console.log('\n============================================================');

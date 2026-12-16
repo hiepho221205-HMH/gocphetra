@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { usePos } from '../../store/PosContext';
 import { getStaffInitials } from '../../utils/router';
 import { uploadStaffAvatarToStorage, updateUserProfile } from '../../lib/supabase';
+import { fetchStaffCompensations, upsertStaffCompensation } from '../../lib/attendanceApi';
+import StaffCompensationFields from '../attendance/StaffCompensationFields';
 import {
   ArrowLeft,
   Camera,
@@ -41,6 +43,8 @@ export default function StaffCreatePage() {
     saveStaffMember,
     showToast,
     currentRole,
+    currentUser,
+    canViewPayroll,
     userProfiles = {},
     routeParams = {},
     navigate
@@ -74,6 +78,9 @@ export default function StaffCreatePage() {
   const [formStatus, setFormStatus] = useState('active');
   const [formAvatarUrl, setFormAvatarUrl] = useState(null);
   const [formNotes, setFormNotes] = useState('');
+  const [formPayType, setFormPayType] = useState('hourly');
+  const [formBaseRate, setFormBaseRate] = useState(30000);
+  const [formStandardMonthlyDays, setFormStandardMonthlyDays] = useState(26);
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showExitModal, setShowExitModal] = useState(false);
@@ -131,6 +138,24 @@ export default function StaffCreatePage() {
     }
     setFormError('');
   }, [editingStaff, editStaffId, userProfiles]);
+
+  // Nạp định mức lương hiện tại nếu đang sửa nhân viên (chỉ Admin/Manager)
+  useEffect(() => {
+    if (!canViewPayroll || !editingStaff?.id) return;
+    let active = true;
+    fetchStaffCompensations()
+      .then((map) => {
+        if (!active) return;
+        const comp = map?.[editingStaff.id];
+        if (comp) {
+          setFormPayType(comp.payType || 'hourly');
+          setFormBaseRate(comp.baseRate ?? 0);
+          setFormStandardMonthlyDays(comp.standardMonthlyDays || 26);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [canViewPayroll, editingStaff?.id]);
 
   // Determine if form has unsaved modifications
   const isDirty = Boolean(
@@ -285,6 +310,22 @@ export default function StaffCreatePage() {
           notes: formNotes.trim(),
           password: formPassword || '123456'
         });
+
+        const savedStaffId = result?.staff?.id || editingStaff?.id || null;
+        const effectiveTargetRole = isAdmin ? formRole : 'staff';
+        if (canViewPayroll && savedStaffId && ['staff', 'barista'].includes(effectiveTargetRole)) {
+          try {
+            await upsertStaffCompensation({
+              userId: savedStaffId,
+              payType: formPayType,
+              baseRate: Number(formBaseRate) || 0,
+              standardMonthlyDays: formStandardMonthlyDays,
+              updatedBy: currentUser?.id || null
+            });
+          } catch (compErr) {
+            showToast?.(compErr?.message || 'Đã lưu hồ sơ nhưng chưa lưu được định mức lương!', 'error');
+          }
+        }
 
         if (result?.staff?.id && selectedFileRef.current && !editingStaff) {
           try {
@@ -664,6 +705,18 @@ export default function StaffCreatePage() {
               </button>
             </div>
           </div>
+
+          {/* G2. ĐỊNH MỨC LƯƠNG (CHỈ ÁP DỤNG CHO STAFF / BARISTA) */}
+          {canViewPayroll && ['staff', 'barista'].includes(isAdmin ? formRole : 'staff') && (
+            <StaffCompensationFields
+              payType={formPayType}
+              baseRate={formBaseRate}
+              standardMonthlyDays={formStandardMonthlyDays}
+              onChangePayType={setFormPayType}
+              onChangeBaseRate={setFormBaseRate}
+              onChangeStandardMonthlyDays={setFormStandardMonthlyDays}
+            />
+          )}
 
           {/* H. GHI CHÚ */}
           <div className="space-y-1">

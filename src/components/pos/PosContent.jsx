@@ -19,6 +19,8 @@ const OrderHistoryView = lazy(() => import('../orders/OrderHistoryView'));
 const ReportsView = lazy(() => import('../reports/ReportsView'));
 const SettingsView = lazy(() => import('../settings/SettingsView'));
 const BaristaKdsView = lazy(() => import('../kds/BaristaKdsView'));
+const MyAttendanceModal = lazy(() => import('../attendance/MyAttendanceModal'));
+const AttendancePromptBanner = lazy(() => import('../attendance/AttendancePromptBanner'));
 
 const ViewLoadingFallback = () => (
   <div className="flex-1 min-h-[240px] flex items-center justify-center p-6 text-[#214E34]">
@@ -43,7 +45,10 @@ export default function PosContent() {
     currentRole,
     showToast,
     isAccountSuspended,
-    logoutUser
+    logoutUser,
+    isAttendanceEligible,
+    isMyAttendanceModalOpen,
+    setIsMyAttendanceModalOpen
   } = usePos();
 
   // RBAC Guard for Barista: If Barista opens restricted tabs, redirect to 'barista'
@@ -157,11 +162,18 @@ export default function PosContent() {
         >
           {/* Sticky Mobile POS Header (Hiển thị cho các tab chính, ẩn khi mở Cài đặt & Quản lý hoặc Đang gọi món) */}
           {!activeOrderingTable && ['tables', 'menu', 'orders', 'reports', 'barista', 'barista_history'].includes(activeTab) && (
-            <PageHeader
-              onToggleDeviceMode={toggleDeviceMode}
-              deviceMode={deviceMode}
-              onOpenSettings={handleOpenSettings}
-            />
+            <>
+              <PageHeader
+                onToggleDeviceMode={toggleDeviceMode}
+                deviceMode={deviceMode}
+                onOpenSettings={handleOpenSettings}
+              />
+              {isAttendanceEligible && (
+                <Suspense fallback={null}>
+                  <AttendancePromptBanner />
+                </Suspense>
+              )}
+            </>
           )}
 
           <Suspense fallback={<ViewLoadingFallback />}>
@@ -347,6 +359,13 @@ export default function PosContent() {
             onClose={() => setBillingTable(null)}
             onPaymentSuccess={handlePaymentSuccess}
           />
+
+          {isAttendanceEligible && (
+            <MyAttendanceModal
+              isOpen={Boolean(isMyAttendanceModalOpen)}
+              onClose={() => setIsMyAttendanceModalOpen?.(false)}
+            />
+          )}
         </Suspense>
       </div>
     </div>

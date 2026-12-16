@@ -1,5 +1,6 @@
 import { calculateDailySummary } from '../utils/dailySettlement';
 import { playOrderChime } from '../utils/audioChime';
+import { useAttendance } from '../hooks/useAttendance';
 import {
   db,
   migrateFromLocalStorage,
@@ -112,24 +113,26 @@ import {
   formatShortDate
 } from '../utils/dateTime';
 
+import { scopeStorageKey } from '../lib/env.js';
+
 const PosContext = createContext(null);
 
 const STORAGE_KEYS = {
-  TABLES: 'goc_pos_tables_v4',
-  MENU: 'goc_pos_menu_v4',
-  CATEGORIES: 'goc_pos_categories_v4',
-  TOPPINGS: 'goc_pos_toppings_v4',
-  PRODUCT_TOPPINGS: 'goc_pos_product_toppings_v4',
-  ORDERS: 'goc_pos_orders_v4',
-  ORDER_HISTORY: 'goc_pos_history_v4',
-  SETTINGS: 'goc_pos_settings_v4',
-  STAFF: 'goc_pos_staff_v4',
-  PAYMENTS: 'goc_pos_payments_v4',
-  ROLE: 'goc_pos_role_v4',
-  AUDIT_LOGS: 'goc_pos_audit_logs_v4',
-  USER_PROFILES: 'goc_pos_user_profiles_v4',
-  BARISTA_HISTORY: 'goc_pos_barista_history_v1',
-  BARISTA_ITEM_DONE: 'goc_pos_barista_item_done_v1',
+  TABLES: scopeStorageKey('goc_pos_tables_v4'),
+  MENU: scopeStorageKey('goc_pos_menu_v4'),
+  CATEGORIES: scopeStorageKey('goc_pos_categories_v4'),
+  TOPPINGS: scopeStorageKey('goc_pos_toppings_v4'),
+  PRODUCT_TOPPINGS: scopeStorageKey('goc_pos_product_toppings_v4'),
+  ORDERS: scopeStorageKey('goc_pos_orders_v4'),
+  ORDER_HISTORY: scopeStorageKey('goc_pos_history_v4'),
+  SETTINGS: scopeStorageKey('goc_pos_settings_v4'),
+  STAFF: scopeStorageKey('goc_pos_staff_v4'),
+  PAYMENTS: scopeStorageKey('goc_pos_payments_v4'),
+  ROLE: scopeStorageKey('goc_pos_role_v4'),
+  AUDIT_LOGS: scopeStorageKey('goc_pos_audit_logs_v4'),
+  USER_PROFILES: scopeStorageKey('goc_pos_user_profiles_v4'),
+  BARISTA_HISTORY: scopeStorageKey('goc_pos_barista_history_v1'),
+  BARISTA_ITEM_DONE: scopeStorageKey('goc_pos_barista_item_done_v1'),
 };
 
 function loadStorage(key, fallback) {
@@ -4101,17 +4104,16 @@ export function PosProvider({ children }) {
     }
 
     let effectiveRole = 'staff';
+    const existingForRole = id ? staffList.find((s) => s.id === id) : null;
     if (currentRole === 'admin') {
-      if (role === 'manager' || role === 'staff') {
+      if (['manager', 'staff', 'barista'].includes(role)) {
         effectiveRole = role;
-      } else if (id) {
-        const existingRec = staffList.find((s) => s.id === id);
-        effectiveRole = existingRec?.role === 'admin' ? 'admin' : 'staff';
-      } else {
-        effectiveRole = 'staff';
+      } else if (existingForRole?.role) {
+        effectiveRole = existingForRole.role;
       }
-    } else {
-      effectiveRole = 'staff';
+    } else if (existingForRole?.role) {
+      // Manager chỉnh sửa hồ sơ phải giữ nguyên vai trò hiện tại của nhân viên (không tụt quyền barista/manager)
+      effectiveRole = existingForRole.role;
     }
 
     if (id) {
@@ -4538,16 +4540,16 @@ export function PosProvider({ children }) {
 
     const deleteSet = new Set(idsToDelete);
 
-    // 2. Strict Isolation: Mutate ONLY orderHistory state and LocalStorage goc_pos_history_v4
+    // 2. Strict Isolation: Mutate ONLY orderHistory & payments state/cache
     setOrderHistory((prev) => {
       const updated = prev.filter((ord) => !deleteSet.has(ord.id));
       try {
         localStorage.setItem(STORAGE_KEYS.ORDER_HISTORY, JSON.stringify(updated));
-        // Clean up any lingering entries in archive cache
-        const existingArchived = JSON.parse(localStorage.getItem('goc_pos_archived_v4') || '[]');
+        const archivedKey = scopeStorageKey('goc_pos_archived_v4');
+        const existingArchived = JSON.parse(localStorage.getItem(archivedKey) || '[]');
         if (Array.isArray(existingArchived) && existingArchived.length > 0) {
           const filteredArchived = existingArchived.filter((ord) => !deleteSet.has(ord.id));
-          localStorage.setItem('goc_pos_archived_v4', JSON.stringify(filteredArchived));
+          localStorage.setItem(archivedKey, JSON.stringify(filteredArchived));
         }
       } catch (err) {
         console.error('Lỗi lưu LocalStorage goc_pos_history_v4:', err);
@@ -4555,18 +4557,18 @@ export function PosProvider({ children }) {
       return updated;
     });
 
-    // Clean up associated payment records from LocalStorage cache
-    try {
-      const currentPayments = JSON.parse(localStorage.getItem('goc_pos_payments_v4') || '[]');
-      if (Array.isArray(currentPayments) && currentPayments.length > 0) {
-        const updatedPayments = currentPayments.filter(
-          (p) => !deleteSet.has(p.orderId) && !deleteSet.has(p.order_id)
-        );
-        localStorage.setItem('goc_pos_payments_v4', JSON.stringify(updatedPayments));
+    // Đồng bộ xóa payments trong React state & LocalStorage đúng scope môi trường
+    setPayments((prev) => {
+      const updatedPayments = (prev || []).filter(
+        (p) => !deleteSet.has(p.orderId) && !deleteSet.has(p.order_id)
+      );
+      try {
+        localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(updatedPayments));
+      } catch (payErr) {
+        console.warn('Lỗi đồng bộ payments LocalStorage:', payErr);
       }
-    } catch (payErr) {
-      console.warn('Lỗi đồng bộ payments LocalStorage:', payErr);
-    }
+      return updatedPayments;
+    });
 
     return { success: true, count: idsToDelete.length };
   };
@@ -4618,6 +4620,16 @@ export function PosProvider({ children }) {
   const uploadStoreLogo = useCallback(async (file, type = 'original') => {
     return await uploadStoreLogoToStorage(file, type);
   }, []);
+
+  const isAuthenticatedEffective = Boolean(
+    (session?.user && currentRole) || (currentUser && currentRole) || (!isSupabaseConfigured && currentUser)
+  );
+  const attendance = useAttendance({
+    currentUser,
+    currentRole,
+    isAuthenticated: isAuthenticatedEffective,
+    showToast
+  });
 
   const value = useMemo(() => ({
     tables,
@@ -4725,6 +4737,8 @@ export function PosProvider({ children }) {
     canManageMenu: ['admin', 'manager'].includes(currentRole),
     canViewReports: ['admin', 'manager'].includes(currentRole),
     canManageStaff: ['admin', 'manager'].includes(currentRole),
+    canManageAttendance: ['admin', 'manager'].includes(currentRole),
+    canViewPayroll: ['admin', 'manager'].includes(currentRole),
     canConfigureStore: ['admin', 'manager'].includes(currentRole),
     canChangeUserRole: currentRole === 'admin',
     canCleanupData: currentRole === 'admin',
@@ -4766,7 +4780,9 @@ export function PosProvider({ children }) {
     dailyClosures,
     autoCloseDailyRevenue,
     getDailyCloseReport,
-    calculateDailySummary
+    calculateDailySummary,
+    // Phase 4: Attendance (Personal Shift Tracking - Zero Salary Leak)
+    ...attendance
   }), [
     tables,
     categories,
@@ -4879,7 +4895,8 @@ export function PosProvider({ children }) {
     resolveOutboxConflict,
     dailyClosures,
     autoCloseDailyRevenue,
-    getDailyCloseReport
+    getDailyCloseReport,
+    attendance
   ]);
 
   return <PosContext.Provider value={value}>{children}</PosContext.Provider>;

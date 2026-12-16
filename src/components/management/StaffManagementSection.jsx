@@ -6,7 +6,8 @@ import {
   UserCheck,
   UserX,
   ChevronRight,
-  Radio
+  Radio,
+  Clock
 } from 'lucide-react';
 
 /**
@@ -31,6 +32,7 @@ export default function StaffManagementSection() {
     staffList = [],
     navigate,
     canManageStaff,
+    canViewPayroll,
     showToast,
     isStaffOnline,
     syncStaffWithCloud
@@ -202,6 +204,42 @@ export default function StaffManagementSection() {
             <ChevronRight className="w-4 h-4 stroke-[2.5]" />
           </div>
         </div>
+
+        {/* CARD 3: CHẤM CÔNG & BẢNG LƯƠNG (CHỈ ADMIN / MANAGER) */}
+        {canViewPayroll && (
+          <div
+            data-testid="nav-staff-attendance-card"
+            role="button"
+            tabIndex={0}
+            onClick={() => navigate('/attendance')}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && navigate('/attendance')}
+            className="w-full min-h-[72px] p-3.5 rounded-2xl bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#FED7AA] shadow-xs active:scale-[0.99] transition-all cursor-pointer flex items-center justify-between gap-3 text-left group"
+          >
+            <div className="flex items-center gap-3.5 flex-1 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-[#FFEDD5] text-[#C2410C] flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
+                <Clock className="w-6 h-6 stroke-[2.2]" />
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-black text-[#9A3412] tracking-tight leading-snug">
+                    Chấm công & Bảng lương
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold bg-white/80 text-[#C2410C] border border-[#FED7AA] shadow-2xs">
+                    Lương NV
+                  </span>
+                </div>
+                <p className="text-[11px] font-medium text-[#C2410C] mt-0.5 line-clamp-1 leading-normal">
+                  Theo dõi ngày giờ vào/ra ca & số lương phải trả từng nhân viên
+                </p>
+              </div>
+            </div>
+
+            <div className="w-8 h-8 rounded-xl bg-white/60 group-hover:bg-white text-[#C2410C] flex items-center justify-center shrink-0 shadow-2xs transition-colors">
+              <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

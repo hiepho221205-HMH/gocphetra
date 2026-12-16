@@ -20,6 +20,7 @@ const StaffDetailSubpage = lazy(() => import('../rbac/StaffDetailSubpage'));
 const RoleChangeSubpage = lazy(() => import('../rbac/RoleChangeSubpage'));
 const RoleAuditLogSection = lazy(() => import('../rbac/RoleAuditLogSection'));
 const EmergencyOrderManagerModal = lazy(() => import('./EmergencyOrderManagerModal'));
+const AttendancePayrollView = lazy(() => import('../attendance/AttendancePayrollView'));
 
 const SubpageLoadingFallback = () => (
   <div className="flex-1 min-h-[160px] flex items-center justify-center p-6 text-[#214E34]">
@@ -49,7 +50,8 @@ import {
   Monitor,
   LogOut,
   Camera,
-  ShieldAlert
+  ShieldAlert,
+  Clock
 } from 'lucide-react';
 
 export default function ManagementProfileView({ onBack }) {
@@ -67,6 +69,8 @@ export default function ManagementProfileView({ onBack }) {
     userProfiles = {},
     updateCurrentUserProfile,
     canManageStaff,
+    canViewPayroll,
+    canManageAttendance,
     canConfigureStore,
     canCleanupData,
     canChangeUserRole,
@@ -216,6 +220,38 @@ export default function ManagementProfileView({ onBack }) {
       <div className="px-4 pt-3.5 pb-24 text-xs">
         <Suspense fallback={<SubpageLoadingFallback />}>
           <ProfileEditSubpage onBack={() => setCurrentView('main')} />
+        </Suspense>
+      </div>
+    );
+  }
+
+  // Route Guard: Nếu Staff truy cập /attendance* hoặc /payroll* trực tiếp -> AccessDeniedView
+  if ((currentRoute.startsWith('/attendance') || currentRoute.startsWith('/payroll') || currentView === 'attendance') && (!canViewPayroll || !canManageAttendance)) {
+    return (
+      <div className="px-4 pt-3.5 pb-24 text-xs">
+        <AccessDeniedView
+          requiredRole="Cửa hàng trưởng hoặc Quản lý (Manager/Admin)"
+          onBack={() => {
+            setCurrentView('main');
+            navigate('/settings');
+          }}
+        />
+      </div>
+    );
+  }
+
+  // Subpage 1E: Quản lý Chấm công & Bảng lương (/attendance, /payroll)
+  if (currentRoute.startsWith('/attendance') || currentRoute.startsWith('/payroll') || currentView === 'attendance') {
+    return (
+      <div className="px-4 pt-3.5 pb-24 text-xs">
+        <Suspense fallback={<SubpageLoadingFallback />}>
+          <AttendancePayrollView
+            initialTab={currentRoute.startsWith('/payroll') ? 'payroll' : 'attendance'}
+            onBack={() => {
+              setCurrentView('main');
+              navigate('/settings');
+            }}
+          />
         </Suspense>
       </div>
     );
@@ -603,6 +639,23 @@ export default function ManagementProfileView({ onBack }) {
               navigate('/staff');
             }}
             testId="staff-management-nav-card"
+          />
+        )}
+
+        {/* Card 1.5: Chấm công & Bảng lương (Admin & Manager) */}
+        {canViewPayroll && canManageAttendance && (
+          <ProfileNavCard
+            title="Chấm công & Bảng lương"
+            description="Ngày giờ vào/ra ca, duyệt công & số lương phải trả"
+            icon={Clock}
+            bgColor="#ECFDF5"
+            iconColor="#047857"
+            iconBgColor="rgba(4, 120, 87, 0.12)"
+            onClick={() => {
+              setCurrentView('attendance');
+              navigate('/attendance');
+            }}
+            testId="attendance-payroll-nav-card"
           />
         )}
 

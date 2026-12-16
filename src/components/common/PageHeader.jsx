@@ -1,10 +1,25 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { usePos } from '../../store/PosContext';
-import { User, Download, Settings, LogOut } from 'lucide-react';
+import { User, Download, Settings, LogOut, LogIn, Clock, Calendar } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import BluetoothStatusBadge from './BluetoothStatusBadge';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import PwaInstallBanner from './PwaInstallBanner';
+import { isStagingEnv, supabaseProjectRef } from '../../lib/env.js';
+import { VIETNAM_TIMEZONE, formatShortDate, getVietnamTodayString } from '../../utils/dateTime';
+import { calculateWorkedMinutes, formatDurationMinutes } from '../../utils/payrollEngine';
+
+function formatHeaderClockIn(isoString) {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: VIETNAM_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).format(d);
+}
 
 const TAB_CONFIG = {
   tables: {
@@ -41,11 +56,38 @@ const TAB_CONFIG = {
  * - Persistent sticky positioning, safe-area aware, high-contrast, mobile-first 360-430px
  */
 export default function PageHeader({ onOpenSettings, onOpenProfile }) {
-  const { activeTab, settings, setActiveTab, currentUser, userProfiles, canAccessSettings, showToast, currentRole, logoutUser, logout } = usePos();
+  const {
+    activeTab,
+    settings,
+    setActiveTab,
+    currentUser,
+    userProfiles,
+    canAccessSettings,
+    showToast,
+    currentRole,
+    logoutUser,
+    logout,
+    isAttendanceEligible,
+    activeShiftLog,
+    isAttendanceBusy,
+    clockInShift,
+    clockOutShift,
+    setIsMyAttendanceModalOpen
+  } = usePos();
   const [imageError, setImageError] = useState(false);
   const { isInstallable, isInstalled } = usePwaInstall();
   const [showInstallBanner, setShowInstallBanner] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showShiftConfirm, setShowShiftConfirm] = useState(false);
+
+  useEffect(() => {
+    if (!showShiftConfirm) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setShowShiftConfirm(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showShiftConfirm]);
 
   const isBarista = currentUser?.role === 'barista' || currentRole === 'barista';
   let config = TAB_CONFIG[activeTab] || TAB_CONFIG.tables;
@@ -73,17 +115,59 @@ export default function PageHeader({ onOpenSettings, onOpenProfile }) {
       >
         <div className="flex items-center justify-between gap-3">
           {/* Left: Prominent Bold Page Title (Clean, Maximizing Screen Space, No Diacritic Clipping) */}
-          <div className="flex-1 min-w-0 pr-1 py-0.5">
+          <div className="flex-1 min-w-0 pr-1 py-0.5 flex items-center gap-2">
             <h1
               data-testid="page-header-title"
               className="text-[26px] font-black text-[#214E34] uppercase tracking-wide leading-tight truncate py-0.5 font-sans"
             >
               {config.title}
             </h1>
+            {isStagingEnv && (
+              <span
+                data-testid="header-staging-badge"
+                title={`Đang chạy môi trường TEST (${supabaseProjectRef || 'staging'})`}
+                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-black tracking-wide"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                <span>TEST</span>
+              </span>
+            )}
           </div>
 
-          {/* Right: 3D Clay Capsule Dock (Bluetooth + Avatar in Unified Pill) */}
-          <div className="clay-capsule flex items-center p-1 gap-1 shrink-0">
+          {/* Right: Nút Vào ca -> Tan ca nhanh (chỉ Staff/Barista) + 3D Clay Capsule Dock */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isAttendanceEligible && (
+              <button
+                type="button"
+                data-testid="header-attendance-pill"
+                disabled={isAttendanceBusy}
+                onClick={() => {
+                  triggerHaptic('light');
+                  setShowShiftConfirm(true);
+                }}
+                aria-label={activeShiftLog ? `Tan ca (vào lúc ${formatHeaderClockIn(activeShiftLog.clockInAt)})` : 'Chấm công vào ca'}
+                className={`min-h-[38px] px-2.5 py-1.5 rounded-full border text-[11.5px] font-black flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-2xs focus-visible:ring-2 focus-visible:ring-[#214E34] ${
+                  activeShiftLog
+                    ? 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
+                    : 'bg-[#214E34] border-[#214E34] text-white hover:bg-[#193d28]'
+                }`}
+              >
+                {activeShiftLog ? (
+                  <>
+                    <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                    <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Tan ca</span>
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Vào ca</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            <div className="clay-capsule flex items-center p-1 gap-1 shrink-0">
             <BluetoothStatusBadge compact={true} />
 
             <div className="w-[1px] h-3.5 bg-emerald-900/10 mx-0.5" />
@@ -117,8 +201,88 @@ export default function PageHeader({ onOpenSettings, onOpenProfile }) {
               />
             </button>
           </div>
+          </div>
         </div>
       </header>
+
+      {/* Hộp xác nhận nhanh Vào ca / Tan ca (1 chạm, chống bấm nhầm) */}
+      {isAttendanceEligible && showShiftConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeShiftLog ? 'Xác nhận tan ca' : 'Xác nhận vào ca'}
+          data-testid="header-shift-confirm-modal"
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn"
+          onClick={() => setShowShiftConfirm(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs bg-white rounded-[24px] p-4 shadow-2xl border border-gray-100 space-y-3.5 animate-slideDown"
+          >
+            <div className="space-y-1">
+              <h3 className="text-sm font-black text-gray-900">
+                {activeShiftLog ? 'Xác nhận Tan ca?' : 'Xác nhận Vào ca?'}
+              </h3>
+              {activeShiftLog ? (
+                <p className="text-xs text-gray-600 font-semibold tabular-nums">
+                  Vào lúc {formatHeaderClockIn(activeShiftLog.clockInAt)} • Đã làm{' '}
+                  {formatDurationMinutes(
+                    calculateWorkedMinutes(activeShiftLog.clockInAt, new Date().toISOString())
+                  )}
+                </p>
+              ) : (
+                <p className="text-xs text-gray-600 font-semibold">
+                  {formatShortDate(getVietnamTodayString())} • {(userProfile.shiftName || currentUser?.shiftName || 'Ca Sáng').split('(')[0].trim()}
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowShiftConfirm(false)}
+                disabled={isAttendanceBusy}
+                className="min-h-[42px] rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                data-testid={activeShiftLog ? 'header-confirm-clockout-btn' : 'header-confirm-clockin-btn'}
+                disabled={isAttendanceBusy}
+                onClick={async () => {
+                  triggerHaptic('medium');
+                  const res = activeShiftLog ? await clockOutShift?.() : await clockInShift?.();
+                  if (res?.ok) setShowShiftConfirm(false);
+                }}
+                className={`min-h-[42px] rounded-xl text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                  activeShiftLog
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-[#214E34] hover:bg-[#193d28]'
+                }`}
+              >
+                {activeShiftLog ? <LogOut className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
+                <span>
+                  {isAttendanceBusy ? 'Đang lưu...' : activeShiftLog ? 'Tan ca' : 'Vào ca'}
+                </span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="header-open-calendar-btn"
+              onClick={() => {
+                setShowShiftConfirm(false);
+                setIsMyAttendanceModalOpen?.(true);
+              }}
+              className="w-full py-2 rounded-xl text-[11.5px] font-bold text-[#214E34] hover:bg-[#EAF5ED] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Xem lịch chấm công</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* PWA Install Sheet Modal */}
       <PwaInstallBanner
@@ -160,6 +324,33 @@ export default function PageHeader({ onOpenSettings, onOpenProfile }) {
 
             {/* Quick Action Buttons */}
             <div className="space-y-1.5 pt-0.5">
+              {isAttendanceEligible && (
+                <button
+                  type="button"
+                  data-testid="profile-menu-attendance-btn"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setShowProfileMenu(false);
+                    setIsMyAttendanceModalOpen?.(true);
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl bg-[#EAF5ED] hover:bg-[#DCF0E2] text-[#214E34] text-xs font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[#214E34]" aria-hidden="true" />
+                    <span>Chấm công của tôi</span>
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                      activeShiftLog
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-white text-amber-700 border border-amber-200'
+                    }`}
+                  >
+                    {activeShiftLog ? formatHeaderClockIn(activeShiftLog.clockInAt) : 'Chưa vào'}
+                  </span>
+                </button>
+              )}
+
               {isInstallable && !isInstalled && (
                 <button
                   type="button"

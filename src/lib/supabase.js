@@ -1,16 +1,31 @@
 import { getVietnamDateString, getVietnamTodayString } from '../utils/dateTime.js';
 import { createClient } from '@supabase/supabase-js';
+import {
+  supabaseUrl,
+  supabaseKey,
+  supabaseProjectRef,
+  appEnv,
+  isStagingEnv,
+  scopeStorageKey
+} from './env.js';
 
-const supabaseUrl =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) ||
-  (typeof process !== 'undefined' && process.env?.VITE_SUPABASE_URL) ||
-  'https://nbuulvdfxnmfdicbisxq.supabase.co';
-const supabaseKey =
-  (typeof import.meta !== 'undefined' && (import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env?.VITE_SUPABASE_ANON_KEY)) ||
-  (typeof process !== 'undefined' && (process.env?.VITE_SUPABASE_PUBLISHABLE_KEY || process.env?.VITE_SUPABASE_ANON_KEY)) ||
-  'sb_publishable_vJl_5FekfssxNrqMn54gEQ_MlX4ZRKu';
+export { supabaseUrl, supabaseProjectRef, appEnv, isStagingEnv };
 
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseKey);
+export const isSupabaseConfigured = Boolean(
+  supabaseUrl &&
+  supabaseKey &&
+  !supabaseUrl.includes('your-project-ref') &&
+  !supabaseUrl.includes('your-staging-project-ref') &&
+  !supabaseKey.includes('your-publishable') &&
+  !supabaseKey.includes('your-staging-publishable')
+);
+
+if (!isSupabaseConfigured && typeof window !== 'undefined') {
+  console.error(
+    '[GÓC POS] Thiếu cấu hình VITE_SUPABASE_URL hoặc VITE_SUPABASE_PUBLISHABLE_KEY. ' +
+    'Ứng dụng sẽ không tự fallback về Production để bảo vệ dữ liệu thật.'
+  );
+}
 
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseKey, {
@@ -38,9 +53,10 @@ export function getClientSecurityRole() {
   return activeClientRole;
 }
 
-if (supabase?.auth?.updateUser) {
-  const _origUpdateUser = supabase.auth.updateUser.bind(supabase.auth);
-  supabase.auth.updateUser = async (attributes, options) => {
+export function applyUpdateUserSecurityGuard(client) {
+  if (!client?.auth?.updateUser) return client;
+  const _origUpdateUser = client.auth.updateUser.bind(client.auth);
+  client.auth.updateUser = async (attributes, options) => {
     // Nếu có cố gắng sửa email hoặc password
     if (attributes && (attributes.email !== undefined || attributes.password !== undefined)) {
       if (activeClientRole !== 'admin') {
@@ -56,16 +72,21 @@ if (supabase?.auth?.updateUser) {
     }
     return _origUpdateUser(attributes, options);
   };
+  return client;
 }
+
+applyUpdateUserSecurityGuard(supabase);
 
 /**
  * Intelligent Schema Capability Detection:
  * Prevents redundant failing HTTP requests / 404 console errors when optional
  * enterprise tables have not yet been migrated to remote Supabase instance.
  */
+const SCHEMA_CAPABILITIES_KEY = scopeStorageKey('goc_schema_capabilities');
+
 const savedCaps = typeof window !== 'undefined' ? (() => {
   try {
-    return JSON.parse(localStorage.getItem('goc_schema_capabilities') || '{}');
+    return JSON.parse(localStorage.getItem(SCHEMA_CAPABILITIES_KEY) || '{}');
   } catch {
     return {};
   }
@@ -92,7 +113,7 @@ export function persistCapability(key, val) {
   schemaCapabilities[key] = val;
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem('goc_schema_capabilities', JSON.stringify(schemaCapabilities));
+      localStorage.setItem(SCHEMA_CAPABILITIES_KEY, JSON.stringify(schemaCapabilities));
     } catch {}
   }
 }
@@ -1747,8 +1768,8 @@ export async function adminHardDeleteSalesDataRpc(orderIds = [], metadata = {}) 
     const res = typeof data === 'object' && data !== null ? data : {};
     return {
       success: res.success !== false,
-      count: res.count ?? res.deleted_orders_count ?? 0,
-      deletedOrdersCount: res.deleted_orders_count ?? 0,
+      count: res.count ?? res.deleted_orders ?? res.deleted_orders_count ?? 0,
+      deletedOrdersCount: res.deleted_orders ?? res.deleted_orders_count ?? 0,
       deletedPaymentsCount: res.deleted_payments_count ?? 0,
       unlinkedTablesCount: res.unlinked_tables_count ?? 0,
       totalRevenue: res.total_revenue ?? 0,

@@ -5,6 +5,8 @@ import { getStaffDisplayCode } from './StaffListPage';
 import SuspendStaffConfirmModal from './SuspendStaffConfirmModal';
 import AdminReauthModal from './AdminReauthModal';
 import UnsavedChangesModal from '../settings/hub/UnsavedChangesModal';
+import { fetchStaffCompensations, upsertStaffCompensation } from '../../lib/attendanceApi';
+import StaffCompensationFields from '../attendance/StaffCompensationFields';
 import {
   ArrowLeft,
   Camera,
@@ -50,6 +52,7 @@ export default function StaffEditProfilePage() {
     showToast,
     currentRole,
     currentUser,
+    canViewPayroll,
     userProfiles = {},
     routeParams = {},
     navigate,
@@ -73,6 +76,10 @@ export default function StaffEditProfilePage() {
   const [notes, setNotes] = useState('');
   const [status, setStatus] = useState('active');
   const [avatarUrl, setAvatarUrl] = useState(null);
+  const [payType, setPayType] = useState('hourly');
+  const [baseRate, setBaseRate] = useState(30000);
+  const [standardMonthlyDays, setStandardMonthlyDays] = useState(26);
+  const initialCompRef = useRef({ payType: 'hourly', baseRate: 30000, standardMonthlyDays: 26 });
 
   // Modals & submission
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -119,6 +126,31 @@ export default function StaffEditProfilePage() {
     }
   }, [staff?.id]);
 
+  // Nạp định mức lương hiện tại cho nhân viên thuộc diện chấm công (Staff / Barista)
+  const isPayrollTargetStaff = ['staff', 'barista'].includes(staff?.role);
+  useEffect(() => {
+    if (!canViewPayroll || !staff?.id || !isPayrollTargetStaff) return;
+    let active = true;
+    fetchStaffCompensations()
+      .then((map) => {
+        if (!active) return;
+        const comp = map?.[staff.id];
+        if (comp) {
+          const loaded = {
+            payType: comp.payType || 'hourly',
+            baseRate: comp.baseRate ?? 0,
+            standardMonthlyDays: comp.standardMonthlyDays || 26
+          };
+          initialCompRef.current = loaded;
+          setPayType(loaded.payType);
+          setBaseRate(loaded.baseRate);
+          setStandardMonthlyDays(loaded.standardMonthlyDays);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [canViewPayroll, staff?.id, isPayrollTargetStaff]);
+
   // Compute isDirty
   const isDirty = Boolean(
     initialSnapshotRef.current && (
@@ -128,7 +160,12 @@ export default function StaffEditProfilePage() {
       branchId !== initialSnapshotRef.current.branchId ||
       notes.trim() !== initialSnapshotRef.current.notes.trim() ||
       status !== initialSnapshotRef.current.status ||
-      avatarUrl !== initialSnapshotRef.current.avatarUrl
+      avatarUrl !== initialSnapshotRef.current.avatarUrl ||
+      (canViewPayroll && isPayrollTargetStaff && (
+        payType !== initialCompRef.current.payType ||
+        Number(baseRate || 0) !== Number(initialCompRef.current.baseRate || 0) ||
+        Number(standardMonthlyDays || 26) !== Number(initialCompRef.current.standardMonthlyDays || 26)
+      ))
     )
   );
 
@@ -330,6 +367,19 @@ export default function StaffEditProfilePage() {
       });
 
       if (result?.success !== false) {
+        if (canViewPayroll && isPayrollTargetStaff && staff?.id) {
+          try {
+            await upsertStaffCompensation({
+              userId: staff.id,
+              payType,
+              baseRate: Number(baseRate) || 0,
+              standardMonthlyDays,
+              updatedBy: currentUser?.id || null
+            });
+          } catch (compErr) {
+            showToast?.(compErr?.message || 'Đã lưu hồ sơ nhưng chưa lưu được định mức lương!', 'error');
+          }
+        }
         // Sync with cloud SSOT
         if (typeof syncStaffWithCloud === 'function') {
           syncStaffWithCloud();
@@ -962,6 +1012,18 @@ export default function StaffEditProfilePage() {
             </div>
           </div>
         </div>
+
+        {/* CARD 3.5: ĐỊNH MỨC LƯƠNG (CHỈ ÁP DỤNG CHO STAFF / BARISTA) */}
+        {canViewPayroll && isPayrollTargetStaff && (
+          <StaffCompensationFields
+            payType={payType}
+            baseRate={baseRate}
+            standardMonthlyDays={standardMonthlyDays}
+            onChangePayType={setPayType}
+            onChangeBaseRate={setBaseRate}
+            onChangeStandardMonthlyDays={setStandardMonthlyDays}
+          />
+        )}
 
         {/* CARD 4: QUYỀN SỬ DỤNG TÀI KHOẢN (SWITCH HOẠT ĐỘNG / TẠM KHÓA) */}
         <div className="p-4 rounded-[20px] bg-white border border-gray-100/90 shadow-[0_6px_18px_rgba(20,55,35,0.06),0_2px_5px_rgba(20,55,35,0.03)] space-y-3">
