@@ -1,12 +1,18 @@
 {
   "name": "goc-coffee-pos",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:test": "vite --mode staging --port 3001",
     "build": "vite build",
+    "build:test": "vite build --mode staging",
     "preview": "vite preview",
+    "preview:test": "vite preview --mode staging --port 4174",
+    "env:schema:staging": "node scripts/build_staging_schema.mjs",
+    "env:bootstrap:test": "node scripts/bootstrap_staging_env.mjs",
+    "env:verify:test": "node scripts/verify_supabase_connection.js --env staging",
     "test": "node tests/test_runner.js"
   },
   "dependencies": {
