@@ -27,29 +27,15 @@ if (!isSupabaseConfigured && typeof window !== 'undefined') {
   );
 }
 
-// Tránh treo NavigatorLock trên iOS Safari / Mobile PWA (WebKit Web Locks bug)
-// bằng khóa tuần tự nhẹ trong bộ nhớ tab hiện tại.
-const inMemoryAuthLocks = new Map();
-async function mobileSafeAuthLock(name, _acquireTimeout, fn) {
-  const prev = inMemoryAuthLocks.get(name) || Promise.resolve();
-  const next = prev.then(() => fn(), () => fn());
-  inMemoryAuthLocks.set(name, next);
-  try {
-    return await next;
-  } finally {
-    if (inMemoryAuthLocks.get(name) === next) {
-      inMemoryAuthLocks.delete(name);
-    }
-  }
-}
-
+// @supabase/auth-js v2.118+ sử dụng cơ chế lockless coordination mặc định khi không truyền `lock`
+// (single-flight refresh + commit guard), tránh hoàn toàn lỗi treo navigator.locks trên iOS Safari
+// cũng như tránh deadlock re-entrant của nhánh legacy `_acquireLock`.
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseKey, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: false,
-        lock: mobileSafeAuthLock
+        detectSessionInUrl: false
       },
       realtime: {
         params: {
@@ -1848,9 +1834,43 @@ export function normalizeLoginEmail(email) {
     .toLowerCase();
 }
 
+export function clearSupabaseAuthStorage(targetStorage = null) {
+  invalidateProfileCache();
+  const cleanOneStorage = (storage) => {
+    if (!storage || typeof storage.length !== 'number') return;
+    try {
+      const keysToRemove = [];
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (
+          key &&
+          key.startsWith('sb-') &&
+          (key.includes('-auth-token') || key.includes('-code-verifier'))
+        ) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const k of keysToRemove) {
+        storage.removeItem(k);
+      }
+    } catch (_) {}
+  };
+
+  if (targetStorage) {
+    cleanOneStorage(targetStorage);
+    return;
+  }
+
+  if (typeof window !== 'undefined') {
+    cleanOneStorage(window.localStorage);
+    cleanOneStorage(window.sessionStorage);
+  }
+}
+
 export async function signInWithEmail(email, password) {
   if (!supabase) {
-    return { success: false, error: new Error('Supabase client chưa được cấu hình') };
+    const err = new Error('Hệ thống chưa kết nối được cấu hình máy chủ xác thực.');
+    return { success: false, error: err, message: err.message };
   }
   const cleanEmail = normalizeLoginEmail(email);
   try {
@@ -1868,14 +1888,24 @@ export async function signInWithEmail(email, password) {
 }
 
 export async function signOutUser() {
-  if (!supabase) return { success: true };
+  invalidateProfileCache();
+  if (!supabase) {
+    clearSupabaseAuthStorage();
+    return { success: true };
+  }
   try {
-    const { error } = await supabase.auth.signOut();
-    if (error) console.warn('Lỗi signOut:', error.message);
-    return { success: !error };
+    const signOutPromise = supabase.auth.signOut({ scope: 'local' });
+    const timeoutPromise = new Promise((resolve) =>
+      setTimeout(() => resolve({ error: null, timedOut: true }), 1500)
+    );
+    const res = await Promise.race([signOutPromise, timeoutPromise]);
+    if (res?.error) console.warn('Lỗi signOut:', res.error.message);
+    return { success: !res?.error };
   } catch (err) {
     console.warn('Lỗi ngoại lệ khi signOut:', err);
     return { success: false, error: err };
+  } finally {
+    clearSupabaseAuthStorage();
   }
 }
 

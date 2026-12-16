@@ -1,5 +1,5 @@
 // LocalStorage Schema Migrator & Safe Storage Manager
-export const LOCAL_SCHEMA_VERSION = 7;
+export const LOCAL_SCHEMA_VERSION = 8;
 const VERSION_KEY = 'goc_storage_schema_version';
 
 export function runStorageMigrations() {
@@ -51,6 +51,11 @@ export function runStorageMigrations() {
         console.info('[Migrator] Nâng cấp schema v7: Dọn dẹp cache nhân sự cũ để đồng bộ 100% từ Supabase...');
         localStorage.removeItem('goc_pos_staff_v4');
         localStorage.removeItem('goc_user_profiles_v4');
+        localStorage.removeItem('goc_schema_capabilities');
+      }
+
+      // Migration v7 -> v8: Làm mới cờ schema capabilities trên thiết bị mobile từng bị lỗi mạng tạm thời
+      if (savedVersion < 8) {
         localStorage.removeItem('goc_schema_capabilities');
       }
 

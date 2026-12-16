@@ -81,6 +81,8 @@ import {
   // Auth V1 Imports
   signInWithEmail,
   signOutUser,
+  clearSupabaseAuthStorage,
+  invalidateProfileCache,
   getCurrentSession,
   fetchUserProfileAndRole,
   updateUserProfile,
@@ -224,6 +226,9 @@ function getSynchronousCachedAuth() {
     return { session: null, user: null, authUser: null, role: null, hasToken: false };
   }
   try {
+    if (window.sessionStorage && window.sessionStorage.getItem('goc_pos_explicit_logout') === '1') {
+      return { session: null, user: null, authUser: null, role: null, hasToken: false };
+    }
     // 1. First priority: Check dedicated persistent session snapshot in Grace Period
     const persistent = loadPersistentSession();
     if (persistent && isSessionGracePeriodValid(persistent)) {
@@ -360,7 +365,10 @@ export function PosProvider({ children }) {
     if (initialCachedAuth.role) {
       return initialCachedAuth.role;
     }
-    if (isSupabaseConfigured && typeof window !== 'undefined') {
+    const isExplicitLogout =
+      typeof window !== 'undefined' &&
+      window.sessionStorage?.getItem('goc_pos_explicit_logout') === '1';
+    if ((isSupabaseConfigured && typeof window !== 'undefined') || isExplicitLogout) {
       return null;
     }
     const saved = loadStorage(STORAGE_KEYS.ROLE, 'admin');
@@ -377,7 +385,10 @@ export function PosProvider({ children }) {
     if (initialCachedAuth.user) {
       return initialCachedAuth.user;
     }
-    if (isSupabaseConfigured && typeof window !== 'undefined') {
+    const isExplicitLogout =
+      typeof window !== 'undefined' &&
+      window.sessionStorage?.getItem('goc_pos_explicit_logout') === '1';
+    if ((isSupabaseConfigured && typeof window !== 'undefined') || isExplicitLogout) {
       return null;
     }
     return (DEMO_ACCOUNTS && DEMO_ACCOUNTS['admin']) || {
@@ -883,6 +894,7 @@ export function PosProvider({ children }) {
 
   const loginWithEmail = async (email, password) => {
     setAuthError(null);
+    invalidateProfileCache();
     const res = await signInWithEmail(email, password);
     if (!res.success) {
       const rawMsg = String(res.message || '');
@@ -903,9 +915,15 @@ export function PosProvider({ children }) {
       return { success: false, message: msg };
     }
 
+    try {
+      sessionStorage.removeItem('goc_pos_explicit_logout');
+    } catch (_) {}
+
     const hydrated = await hydrateUserAndRole(res.user, res.session);
     if (!hydrated || hydrated.__blockedReason) {
       const blockedMsg = hydrated?.__blockedReason || 'Tài khoản không đủ quyền truy cập hệ thống';
+      await signOutUser();
+      clearPersistentSession();
       setAuthError(blockedMsg);
       return { success: false, message: blockedMsg };
     }
@@ -923,43 +941,55 @@ export function PosProvider({ children }) {
   };
 
   const logoutUser = async () => {
+    // 1. Dọn đồng bộ toàn bộ token & snapshot ngay lập tức (0ms) trước mọi lệnh await mạng,
+    // đảm bảo nếu người dùng reload trang trên điện thoại sẽ tuyệt đối không tự đăng nhập lại acc cũ.
     clearPersistentSession();
-    if (presenceChannelRef.current) {
-      try {
-        await presenceChannelRef.current.untrack();
-        supabase?.removeChannel(presenceChannelRef.current);
-        presenceChannelRef.current = null;
-      } catch (_) {}
-    }
-    setOnlineUserIds(new Set());
-    setIsAccountSuspended(false);
-
-    if (realtimeChannelRef.current) {
-      try {
-        supabase?.removeChannel(realtimeChannelRef.current);
-        realtimeChannelRef.current = null;
-      } catch (_) {}
-    }
-    await signOutUser();
+    clearSupabaseAuthStorage();
     try {
+      sessionStorage.setItem('goc_pos_explicit_logout', '1');
       sessionStorage.removeItem('goc_pos_welcome_role');
     } catch (_) {}
+    try {
+      localStorage.removeItem(STORAGE_KEYS.ROLE);
+      localStorage.removeItem('goc_pos_demo_account');
+    } catch (_) {}
+
+    setOnlineUserIds(new Set());
+    setIsAccountSuspended(false);
+    setAuthError(null);
     setLoginSuccessRole(null);
     setSession(null);
     setAuthUser(null);
     setCurrentUser(null);
     setCurrentRole(null);
     setCurrentUserProfile(null);
-    try {
-      localStorage.removeItem(STORAGE_KEYS.ROLE);
-      localStorage.removeItem('goc_pos_demo_account');
-    } catch (_) {}
+
     navigate('/login');
     if (typeof window !== 'undefined') {
       try {
         window.history.replaceState(null, '', '#/login');
       } catch (_) {}
     }
+
+    // 2. Ngắt kết nối realtime không chặn UI (tránh treo 10s khi WebSocket mobile ngủ đông)
+    if (presenceChannelRef.current) {
+      const ch = presenceChannelRef.current;
+      presenceChannelRef.current = null;
+      try {
+        ch.untrack().catch(() => {});
+        supabase?.removeChannel(ch);
+      } catch (_) {}
+    }
+
+    if (realtimeChannelRef.current) {
+      const rt = realtimeChannelRef.current;
+      realtimeChannelRef.current = null;
+      try {
+        supabase?.removeChannel(rt);
+      } catch (_) {}
+    }
+
+    await signOutUser();
   };
   if (typeof window !== 'undefined') {
     window.__gocLogout = logoutUser;
@@ -976,7 +1006,13 @@ export function PosProvider({ children }) {
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(payments)); dualWriteToIndexedDB('payments', payments); }, [payments]);
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings)); }, [settings]);
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(staffList)); }, [staffList]);
-  useEffect(() => { localStorage.setItem(STORAGE_KEYS.ROLE, JSON.stringify(currentRole)); }, [currentRole]);
+  useEffect(() => {
+    if (currentRole) {
+      localStorage.setItem(STORAGE_KEYS.ROLE, JSON.stringify(currentRole));
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.ROLE);
+    }
+  }, [currentRole]);
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(auditLogs)); }, [auditLogs]);
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.USER_PROFILES, JSON.stringify(userProfiles)); }, [userProfiles]);
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.BARISTA_HISTORY, JSON.stringify(baristaHistory)); }, [baristaHistory]);
@@ -1784,6 +1820,9 @@ export function PosProvider({ children }) {
       notes: savedProfile.notes || ''
     };
 
+    try {
+      sessionStorage.removeItem('goc_pos_explicit_logout');
+    } catch (_) {}
     setCurrentRole(newRole);
     setCurrentUser(updatedDemoUser);
     savePersistentSession(updatedDemoUser, newRole, session);

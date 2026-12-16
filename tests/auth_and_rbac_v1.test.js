@@ -218,16 +218,51 @@ describe('GÓC POS - Internal Authentication & RBAC V1 Comprehensive Test Suite'
       assert.equal(normalizeLoginEmail('\uFEFFAdmin01@gocpos.vn'), 'admin01@gocpos.vn');
     });
 
-    it('6.2 - Supabase client sử dụng mobileSafeAuthLock thay vì navigator.locks mặc định', () => {
+    it('6.2 - Supabase client dùng cơ chế lockless mặc định của auth-js v2.118+ (không truyền custom lock gây deadlock) và xuất clearSupabaseAuthStorage', async () => {
       const supabaseSrc = fs.readFileSync(path.resolve('src/lib/supabase.js'), 'utf-8');
-      assert.ok(supabaseSrc.includes('lock: mobileSafeAuthLock'));
+      assert.ok(!supabaseSrc.includes('lock: mobileSafeAuthLock'), 'Không dùng custom lock kích hoạt nhánh _acquireLock legacy');
       assert.ok(supabaseSrc.includes('detectSessionInUrl: false'));
+      const mod = await import('../src/lib/supabase.js');
+      assert.equal(typeof mod.clearSupabaseAuthStorage, 'function');
     });
 
-    it('6.3 - LoginPage reset failedAttempts về 0 sau khi hết thời gian khóa 30s', () => {
+    it('6.3 - LoginPage reset failedAttempts về 0 sau khi hết thời gian khóa 30s và tự dọn token mồ côi khi mount', () => {
       const loginSrc = fs.readFileSync(path.resolve('src/components/auth/LoginPage.jsx'), 'utf-8');
       assert.ok(loginSrc.includes('setFailedAttempts(0);'));
       assert.ok(loginSrc.includes("sessionStorage.removeItem('goc_login_failed_attempts')"));
+      assert.ok(loginSrc.includes('clearSupabaseAuthStorage'));
+    });
+
+    it('6.4 - env.js có fallback Production an toàn khi CI build thiếu .env nhưng tuyệt đối không fallback sang Production ở chế độ staging', () => {
+      const envSrc = fs.readFileSync(path.resolve('src/lib/env.js'), 'utf-8');
+      assert.ok(envSrc.includes('https://nbuulvdfxnmfdicbisxq.supabase.co'), 'Phải có fallback URL cho Production CI build');
+      assert.ok(envSrc.includes('!isStagingEnv'), 'Chỉ fallback khi không phải môi trường staging/test');
+    });
+
+    it('6.5 - clearSupabaseAuthStorage & logoutUser xóa đồng bộ toàn bộ sb-*-auth-token để reload không tự đăng nhập lại tài khoản cũ', async () => {
+      const mod = await import('../src/lib/supabase.js');
+      const store = new Map([
+        ['sb-nbuulvdfxnmfdicbisxq-auth-token', '{"access_token":"old_acc_a"}'],
+        ['sb-nbuulvdfxnmfdicbisxq-auth-token-user', '{"user":{"id":"acc_a"}}'],
+        ['sb-nbuulvdfxnmfdicbisxq-auth-token-code-verifier', '"pkce"'],
+        ['goc_pos_tables_v4', '[]']
+      ]);
+      const fakeStorage = {
+        get length() { return store.size; },
+        key(i) { return Array.from(store.keys())[i] ?? null; },
+        getItem(k) { return store.has(k) ? store.get(k) : null; },
+        removeItem(k) { store.delete(k); }
+      };
+      mod.clearSupabaseAuthStorage(fakeStorage);
+      assert.equal(store.has('sb-nbuulvdfxnmfdicbisxq-auth-token'), false);
+      assert.equal(store.has('sb-nbuulvdfxnmfdicbisxq-auth-token-user'), false);
+      assert.equal(store.has('sb-nbuulvdfxnmfdicbisxq-auth-token-code-verifier'), false);
+      assert.equal(store.has('goc_pos_tables_v4'), true, 'Không được xóa dữ liệu bàn/đơn hàng POS');
+
+      const posCtxSrc = fs.readFileSync(path.resolve('src/store/PosContext.jsx'), 'utf-8');
+      const supabaseSrc = fs.readFileSync(path.resolve('src/lib/supabase.js'), 'utf-8');
+      assert.ok(supabaseSrc.includes("signOut({ scope: 'local' })"), 'signOutUser phải dùng scope local để xóa tức thì trên mobile');
+      assert.ok(posCtxSrc.includes('clearSupabaseAuthStorage()'), 'logoutUser phải dọn sạch sb-*-auth-token đồng bộ');
     });
   });
 });

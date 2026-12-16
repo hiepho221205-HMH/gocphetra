@@ -4,6 +4,8 @@ import { Mail, Lock, Eye, EyeOff, AlertCircle, ShieldAlert, HelpCircle, ArrowRig
 import { triggerHaptic } from '../../utils/haptics';
 import { useIosKeyboardFix } from '../../hooks/useIosKeyboardFix';
 import { isStagingEnv, supabaseProjectRef } from '../../lib/env.js';
+import { clearPersistentSession } from '../../utils/persistentAuth';
+import { clearSupabaseAuthStorage } from '../../lib/supabase';
 
 export default function LoginPage() {
   const { loginWithEmail, authError, isAuthLoading } = usePos();
@@ -15,6 +17,13 @@ export default function LoginPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
+
+  // Tự động dọn dẹp mọi token phiên mồ côi còn sót trong localStorage khi đã ở màn hình Login
+  // (App.jsx chỉ mount LoginPage khi isAuthLoading === false && !isAuthenticated).
+  useEffect(() => {
+    clearPersistentSession();
+    clearSupabaseAuthStorage();
+  }, []);
 
   // Brute-force rate limiting: 5 failed attempts -> 30s lockout (Persisted across reload)
   const [failedAttempts, setFailedAttempts] = useState(() => {

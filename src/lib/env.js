@@ -29,13 +29,6 @@ export function extractSupabaseProjectRef(url) {
   return match ? match[1] : '';
 }
 
-export const supabaseUrl = readEnvVar('VITE_SUPABASE_URL');
-export const supabaseKey =
-  readEnvVar('VITE_SUPABASE_PUBLISHABLE_KEY') ||
-  readEnvVar('VITE_SUPABASE_ANON_KEY');
-
-export const supabaseProjectRef = extractSupabaseProjectRef(supabaseUrl);
-
 const explicitAppEnv = readEnvVar('VITE_APP_ENV').toLowerCase();
 const viteMode = readViteMode();
 
@@ -44,6 +37,22 @@ export const appEnv =
   (viteMode === 'staging' || viteMode === 'test' ? 'staging' : 'production');
 
 export const isStagingEnv = appEnv === 'staging' || appEnv === 'test';
+
+// Publishable Production endpoint fallback for static CI builds (Cloudflare Workers / GitHub Pages)
+// where .env is gitignored. Strictly disabled in staging/test to guarantee 100% data isolation.
+const PROD_FALLBACK_SUPABASE_URL = 'https://nbuulvdfxnmfdicbisxq.supabase.co';
+const PROD_FALLBACK_SUPABASE_KEY = 'sb_publishable_vJl_5FekfssxNrqMn54gEQ_MlX4ZRKu';
+
+export const supabaseUrl =
+  readEnvVar('VITE_SUPABASE_URL') ||
+  (!isStagingEnv ? PROD_FALLBACK_SUPABASE_URL : '');
+
+export const supabaseKey =
+  readEnvVar('VITE_SUPABASE_PUBLISHABLE_KEY') ||
+  readEnvVar('VITE_SUPABASE_ANON_KEY') ||
+  (!isStagingEnv ? PROD_FALLBACK_SUPABASE_KEY : '');
+
+export const supabaseProjectRef = extractSupabaseProjectRef(supabaseUrl);
 
 /**
  * Isolates browser storage keys (localStorage / IndexedDB) in Staging/Test
