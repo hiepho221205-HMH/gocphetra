@@ -3,6 +3,7 @@ import { usePos } from '../../store/PosContext';
 import { Mail, Lock, Eye, EyeOff, AlertCircle, ShieldAlert, HelpCircle, ArrowRight, Loader2 } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import { useIosKeyboardFix } from '../../hooks/useIosKeyboardFix';
+import { isStagingEnv, supabaseProjectRef } from '../../lib/env.js';
 
 export default function LoginPage() {
   const { loginWithEmail, authError, isAuthLoading } = usePos();
@@ -145,6 +146,15 @@ export default function LoginPage() {
           <p className="text-[11px] sm:text-xs font-semibold text-[#526658] mt-1 tracking-normal">
             Hệ thống POS Vận hành & Bán hàng
           </p>
+          {isStagingEnv && (
+            <div
+              data-testid="staging-env-badge"
+              className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100/95 border border-amber-300 text-amber-900 text-[10px] font-extrabold tracking-wide shadow-2xs"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+              <span>TEST ENV • {supabaseProjectRef || 'chưa điền key'}</span>
+            </div>
+          )}
         </div>
 
         {/* B. 3D Barista Character (Mobile Scaled & Positioned Cleanly - collapses when mobile keyboard opens) */}

@@ -5,8 +5,17 @@ import path from 'node:path';
 import {
   setClientSecurityRole,
   getClientSecurityRole,
+  applyUpdateUserSecurityGuard,
   supabase
 } from '../src/lib/supabase.js';
+
+const testSupabaseClient =
+  supabase ||
+  applyUpdateUserSecurityGuard({
+    auth: {
+      updateUser: async (attributes) => ({ data: { user: { id: 'mock-admin', ...attributes } }, error: null })
+    }
+  });
 
 describe('GÓC POS — ADMIN-ONLY ACCOUNT CREDENTIAL MANAGEMENT SUITE', () => {
 
@@ -27,7 +36,7 @@ describe('GÓC POS — ADMIN-ONLY ACCOUNT CREDENTIAL MANAGEMENT SUITE', () => {
 
     it('1.2 - supabase.auth.updateUser blocks non-admin from modifying password', async () => {
       setClientSecurityRole('staff');
-      const res = await supabase.auth.updateUser({ password: 'new_secret_123' });
+      const res = await testSupabaseClient.auth.updateUser({ password: 'new_secret_123' });
       assert.strictEqual(res.data.user, null);
       assert.ok(res.error);
       assert.match(res.error.message, /Chính sách bảo mật GÓC POS/i);
@@ -35,7 +44,7 @@ describe('GÓC POS — ADMIN-ONLY ACCOUNT CREDENTIAL MANAGEMENT SUITE', () => {
 
     it('1.3 - supabase.auth.updateUser blocks non-admin from modifying email', async () => {
       setClientSecurityRole('manager');
-      const res = await supabase.auth.updateUser({ email: 'hacked_manager@gocpos.vn' });
+      const res = await testSupabaseClient.auth.updateUser({ email: 'hacked_manager@gocpos.vn' });
       assert.strictEqual(res.data.user, null);
       assert.ok(res.error);
       assert.match(res.error.message, /Chính sách bảo mật GÓC POS/i);
@@ -44,7 +53,7 @@ describe('GÓC POS — ADMIN-ONLY ACCOUNT CREDENTIAL MANAGEMENT SUITE', () => {
     it('1.4 - supabase.auth.updateUser allows Admin to invoke updates', async () => {
       setClientSecurityRole('admin');
       // In offline/mock mode, this will call the original binding without throwing security guard error
-      const res = await supabase.auth.updateUser({ data: { avatar: 'test.png' } });
+      const res = await testSupabaseClient.auth.updateUser({ data: { avatar: 'test.png' } });
       assert.ok(res !== undefined);
     });
   });

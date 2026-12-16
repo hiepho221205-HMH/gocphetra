@@ -10,6 +10,7 @@ import {
   Server
 } from 'lucide-react';
 import { triggerHaptic } from '../../../../utils/haptics';
+import { supabaseProjectRef, isStagingEnv } from '../../../../lib/env.js';
 
 /**
  * CloudConfigSubpage - Subpage 6: Cloud & Dữ liệu
@@ -111,8 +112,15 @@ export default function CloudConfigSubpage({
               <h3 className="font-extrabold text-forest-950 text-sm">
                 Supabase Postgres Backend
               </h3>
-              <p className="text-[10.5px] text-gray-500 font-mono">
-                Project: <span className="font-bold text-gray-700">nbuulvdfxnmfdicbisxq</span>
+              <p className="text-[10.5px] text-gray-500 font-mono flex items-center gap-1.5 flex-wrap">
+                <span>
+                  Project: <span className="font-bold text-gray-700">{supabaseProjectRef || 'Chưa cấu hình'}</span>
+                </span>
+                {isStagingEnv && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-extrabold uppercase tracking-wider">
+                    STAGING
+                  </span>
+                )}
               </p>
             </div>
           </div>

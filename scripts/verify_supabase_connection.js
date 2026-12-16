@@ -1,40 +1,28 @@
-import fs from 'fs';
-import path from 'path';
 import { createClient } from '@supabase/supabase-js';
+import { resolveEnvMode, loadEnvByMode, isPlaceholderValue } from './lib/envLoader.mjs';
 
-// 1. Load .env manually
-const envPath = path.resolve('.env');
-if (!fs.existsSync(envPath)) {
-  console.error('❌ File .env không tồn tại!');
+const envMode = resolveEnvMode();
+const { loadedFiles, env: envVars } = loadEnvByMode(envMode);
+
+if (loadedFiles.length === 0) {
+  console.error(`❌ Không tìm thấy file môi trường cho chế độ "${envMode}"!`);
   process.exit(1);
-}
-
-const envContent = fs.readFileSync(envPath, 'utf8');
-const envVars = {};
-for (const line of envContent.split('\n')) {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith('#')) continue;
-  const eqIdx = trimmed.indexOf('=');
-  if (eqIdx > 0) {
-    const key = trimmed.slice(0, eqIdx).trim();
-    const val = trimmed.slice(eqIdx + 1).trim();
-    envVars[key] = val;
-  }
 }
 
 const supabaseUrl = envVars.VITE_SUPABASE_URL;
 const supabaseKey = envVars.VITE_SUPABASE_PUBLISHABLE_KEY || envVars.VITE_SUPABASE_ANON_KEY;
 
 console.log('============================================================');
-console.log('🔍 KIỂM TRA TOÀN DIỆN KẾT NỐI SUPABASE - GÓC POS');
+console.log(`🔍 KIỂM TRA TOÀN DIỆN KẾT NỐI SUPABASE (${envMode.toUpperCase()}) - GÓC POS`);
 console.log('============================================================');
 
 console.log('\n[1. CẤU HÌNH & BIẾN MÔI TRƯỜNG]');
+console.log(`- Chế độ môi trường: ${envMode} (đã đọc: ${loadedFiles.join(', ')})`);
 console.log(`- Supabase URL: ${supabaseUrl ? supabaseUrl : '❌ THIẾU'}`);
 console.log(`- API Key (Key length): ${supabaseKey ? `${supabaseKey.length} ký tự (sb_... format)` : '❌ THIẾU'}`);
 
-if (!supabaseUrl || !supabaseKey) {
-  console.error('\n❌ LỖI: Biến môi trường Supabase chưa được cấu hình đầy đủ!');
+if (isPlaceholderValue(supabaseUrl) || isPlaceholderValue(supabaseKey)) {
+  console.error('\n❌ LỖI: Biến môi trường Supabase chưa được cấu hình đầy đủ (hoặc vẫn là placeholder)!');
   process.exit(1);
 }
 

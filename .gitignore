@@ -17,9 +17,12 @@ dist-ssr
 .env.*.local
 .env.local
 .env.test.credentials
+.env.staging.local
+.env.staging.credentials
 .env.production
 .env.development
 !.env.example
+!.env.staging.example
 
 # Temporary & External Folders
 supabase/.temp/

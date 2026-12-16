@@ -4,7 +4,9 @@
  * and network drops/offline shifts in coffee shop environment.
  */
 
-export const PERSISTENT_AUTH_KEY = 'goc_pos_persistent_auth_v1';
+import { scopeStorageKey } from '../lib/env.js';
+
+export const PERSISTENT_AUTH_KEY = scopeStorageKey('goc_pos_persistent_auth_v1');
 export const DEFAULT_GRACE_PERIOD_MS = 30 * 24 * 60 * 60 * 1000; // 30 days active shift grace period
 
 /**

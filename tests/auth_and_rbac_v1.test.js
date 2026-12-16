@@ -1,35 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createClient } from '@supabase/supabase-js';
-import fs from 'fs';
-import path from 'path';
+import { resolveEnvMode, loadEnvByMode } from '../scripts/lib/envLoader.mjs';
 
-// 1. Read env variables
-function loadEnv() {
-  const env = {};
-  const paths = [path.resolve('.env'), path.resolve('.env.local')];
-  for (const p of paths) {
-    if (fs.existsSync(p)) {
-      const content = fs.readFileSync(p, 'utf8');
-      for (const line of content.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) continue;
-        const eqIdx = trimmed.indexOf('=');
-        if (eqIdx > 0) {
-          const k = trimmed.slice(0, eqIdx).trim();
-          const v = trimmed.slice(eqIdx + 1).trim();
-          env[k] = v;
-        }
-      }
-    }
-  }
-  return env;
-}
-
-const env = loadEnv();
-const supabaseUrl = env.VITE_SUPABASE_URL || 'https://nbuulvdfxnmfdicbisxq.supabase.co';
-const supabasePublishableKey = env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_vJl_5FekfssxNrqMn54gEQ_MlX4ZRKu';
-const FIXED_PASSWORD = '123456';
+const envMode = resolveEnvMode();
+const { env } = loadEnvByMode(envMode);
+const supabaseUrl = env.VITE_SUPABASE_URL || '';
+const supabasePublishableKey = env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY || '';
+const FIXED_PASSWORD = env.STAGING_DEFAULT_PASSWORD || '123456';
 
 const ACCOUNTS = [
   { code: 'admin01', email: 'admin01@gocpos.vn', expectedRole: 'admin', name: 'Trần Mai' },

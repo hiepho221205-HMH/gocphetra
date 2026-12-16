@@ -4,6 +4,8 @@
  * Dynamically loaded to keep initial application bundle ultralight (0ms overhead on login/startup).
  */
 
+import { scopeStorageKey } from './env.js';
+
 let _db = null;
 let _initPromise = null;
 
@@ -13,7 +15,7 @@ export async function getDb() {
     _initPromise = (async () => {
       try {
         const { default: Dexie } = await import('dexie');
-        const dbInstance = new Dexie('GocCoffeePosDB');
+        const dbInstance = new Dexie(scopeStorageKey('GocCoffeePosDB'));
         dbInstance.version(1).stores({
           tables: 'id, status, activeOrderId, updatedAt',
           orders: 'id, tableId, status, businessDate, version, createdAt',

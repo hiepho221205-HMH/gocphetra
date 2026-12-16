@@ -332,9 +332,9 @@ describe('M1 Empirical Challenge: Settings Preservation & State Flow', () => {
       const opSettingsPath = path.resolve('src/components/management/OperationalSettingsSection.jsx');
       const content = fs.readFileSync(opSettingsPath, 'utf8');
 
-      // Check external link target
-      const expectedHref = 'https://supabase.com/dashboard/project/nbuulvdfxnmfdicbisxq/sql/new';
-      assert.ok(content.includes(`href="${expectedHref}"`), 'External link URL points to Supabase project SQL editor');
+      // Check external link target derives dynamically from active Supabase projectRef
+      assert.ok(content.includes('href={supabaseSqlEditorUrl}'), 'External link URL derives dynamically from active Supabase project ref');
+      assert.ok(content.includes('https://supabase.com/dashboard/project/${supabaseProjectRef}/sql/new'), 'SQL Editor URL template is valid');
       assert.ok(content.includes('target="_blank"'), 'Link opens in new tab (target="_blank")');
       assert.ok(content.includes('rel="noreferrer"'), 'Link includes rel="noreferrer" for security');
     });

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { usePos } from '../../store/PosContext';
+import { supabaseProjectRef, isStagingEnv } from '../../lib/env.js';
 import {
   Store,
   CreditCard,
@@ -21,9 +22,14 @@ import {
   UserCheck
 } from 'lucide-react';
 
+const activeProjectRef = supabaseProjectRef || 'your-project-ref';
+const supabaseSqlEditorUrl = supabaseProjectRef
+  ? `https://supabase.com/dashboard/project/${supabaseProjectRef}/sql/new`
+  : 'https://supabase.com/dashboard/projects';
+
 const SQL_SCHEMA_CODE = `-- ==============================================================================
 -- GÓC Coffee POS - Supabase Database Schema
--- Run this script in the Supabase Dashboard -> SQL Editor (project_ref: nbuulvdfxnmfdicbisxq)
+-- Run this script in the Supabase Dashboard -> SQL Editor (project_ref: ${activeProjectRef})
 -- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS public.categories (
@@ -241,8 +247,15 @@ export default function OperationalSettingsSection() {
             </div>
             <div>
               <h4 className="font-extrabold text-forest-950 text-xs">Supabase Cloud Backend</h4>
-              <p className="text-[10px] text-gray-400 font-mono">
-                Project: <span className="text-gray-600 font-bold">nbuulvdfxnmfdicbisxq</span>
+              <p className="text-[10px] text-gray-400 font-mono flex items-center gap-1.5 flex-wrap">
+                <span>
+                  Project: <span className="text-gray-600 font-bold">{supabaseProjectRef || 'Chưa cấu hình'}</span>
+                </span>
+                {isStagingEnv && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-extrabold uppercase">
+                    STAGING
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -574,7 +587,7 @@ export default function OperationalSettingsSection() {
             <div className="p-3 bg-amber-50 border-b border-amber-100 text-amber-900 text-[11px] leading-relaxed">
               👉 <strong>Hướng dẫn thực hiện:</strong> Bấm nút <strong>"Sao chép toàn bộ SQL"</strong> bên dưới, sau đó truy cập vào{' '}
               <a
-                href="https://supabase.com/dashboard/project/nbuulvdfxnmfdicbisxq/sql/new"
+                href={supabaseSqlEditorUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="underline font-bold text-forest-900 inline-flex items-center gap-0.5"
