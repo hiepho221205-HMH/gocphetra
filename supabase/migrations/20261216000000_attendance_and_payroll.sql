@@ -12,6 +12,25 @@
 --      - public.mark_stale_open_shifts()
 -- ============================================================================
 
+-- 0. BẢO ĐẢM HÀM HELPER PHỤ THUỘC TỒN TẠI (SELF-CONTAINED CHO CẢ PROD & STAGING)
+CREATE OR REPLACE FUNCTION public.is_user_active(p_user_id UUID DEFAULT auth.uid())
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+    SELECT CASE
+        WHEN p_user_id IS NULL THEN TRUE
+        ELSE COALESCE(
+            (SELECT status = 'active' FROM public.profiles WHERE id = p_user_id),
+            FALSE
+        )
+    END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.is_user_active(UUID) TO authenticated;
+
 -- 1. BẢNG ATTENDANCE_LOGS (NHẬT KÝ CHẤM CÔNG THEO GIỜ SERVER)
 CREATE TABLE IF NOT EXISTS public.attendance_logs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -117,7 +136,7 @@ CREATE POLICY "attendance_select_self_or_manager"
         public.is_user_active((SELECT auth.uid()))
         AND (
             user_id = (SELECT auth.uid())
-            OR public.get_current_user_role() IN ('admin', 'manager')
+            OR public.get_current_user_role()::TEXT IN ('admin', 'manager')
         )
     );
 
@@ -128,11 +147,11 @@ CREATE POLICY "attendance_manage_admin_manager"
     TO authenticated
     USING (
         public.is_user_active((SELECT auth.uid()))
-        AND public.get_current_user_role() IN ('admin', 'manager')
+        AND public.get_current_user_role()::TEXT IN ('admin', 'manager')
     )
     WITH CHECK (
         public.is_user_active((SELECT auth.uid()))
-        AND public.get_current_user_role() IN ('admin', 'manager')
+        AND public.get_current_user_role()::TEXT IN ('admin', 'manager')
     );
 
 -- 5B. RLS CHO STAFF_COMPENSATION (ẨN HOÀN TOÀN VỚI STAFF & BARISTA)
@@ -143,11 +162,11 @@ CREATE POLICY "compensation_admin_manager_only"
     TO authenticated
     USING (
         public.is_user_active((SELECT auth.uid()))
-        AND public.get_current_user_role() IN ('admin', 'manager')
+        AND public.get_current_user_role()::TEXT IN ('admin', 'manager')
     )
     WITH CHECK (
         public.is_user_active((SELECT auth.uid()))
-        AND public.get_current_user_role() IN ('admin', 'manager')
+        AND public.get_current_user_role()::TEXT IN ('admin', 'manager')
     );
 
 -- 5C. RLS CHO PAYROLL_PERIODS (ẨN HOÀN TOÀN VỚI STAFF & BARISTA)
@@ -158,11 +177,11 @@ CREATE POLICY "payroll_periods_admin_manager_only"
     TO authenticated
     USING (
         public.is_user_active((SELECT auth.uid()))
-        AND public.get_current_user_role() IN ('admin', 'manager')
+        AND public.get_current_user_role()::TEXT IN ('admin', 'manager')
     )
     WITH CHECK (
         public.is_user_active((SELECT auth.uid()))
-        AND public.get_current_user_role() IN ('admin', 'manager')
+        AND public.get_current_user_role()::TEXT IN ('admin', 'manager')
     );
 
 -- 5D. RLS CHO PAYROLL_ITEMS (ẨN HOÀN TOÀN VỚI STAFF & BARISTA)
@@ -173,11 +192,11 @@ CREATE POLICY "payroll_items_admin_manager_only"
     TO authenticated
     USING (
         public.is_user_active((SELECT auth.uid()))
-        AND public.get_current_user_role() IN ('admin', 'manager')
+        AND public.get_current_user_role()::TEXT IN ('admin', 'manager')
     )
     WITH CHECK (
         public.is_user_active((SELECT auth.uid()))
-        AND public.get_current_user_role() IN ('admin', 'manager')
+        AND public.get_current_user_role()::TEXT IN ('admin', 'manager')
     );
 
 -- 6. SERVER-SIDE RPCS (CHỐNG CHỈNH GIỜ THIẾT BỊ & GHI AUDIT LOGS)
@@ -303,7 +322,7 @@ BEGIN
 
     PERFORM public.safe_log_attendance_audit(
         v_uid,
-        public.get_current_user_role(),
+        public.get_current_user_role()::TEXT,
         'CLOCK_IN',
         v_inserted.id::TEXT,
         jsonb_build_object(
@@ -363,7 +382,7 @@ BEGIN
 
     PERFORM public.safe_log_attendance_audit(
         v_uid,
-        public.get_current_user_role(),
+        public.get_current_user_role()::TEXT,
         'CLOCK_OUT',
         v_updated.id::TEXT,
         jsonb_build_object(
@@ -392,7 +411,7 @@ SET search_path = public, auth, pg_temp
 AS $$
 DECLARE
     v_uid UUID := auth.uid();
-    v_role TEXT := public.get_current_user_role();
+    v_role TEXT := public.get_current_user_role()::TEXT;
     v_now TIMESTAMPTZ := NOW();
     v_minutes INTEGER;
     v_work_date DATE;
@@ -459,7 +478,7 @@ SET search_path = public, auth, pg_temp
 AS $$
 DECLARE
     v_uid UUID := auth.uid();
-    v_role TEXT := public.get_current_user_role();
+    v_role TEXT := public.get_current_user_role()::TEXT;
     v_now TIMESTAMPTZ := NOW();
     v_today DATE := TIMEZONE('Asia/Ho_Chi_Minh', v_now)::date;
     v_count INTEGER := 0;
