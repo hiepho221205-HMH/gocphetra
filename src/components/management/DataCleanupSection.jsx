@@ -42,6 +42,17 @@ import {
  * 3. Compact 1-line Data Protection Guarantee (shielding active tables, staff, and menu).
  * 4. High-class 2-Step Confirmation Bottom Sheet (Step 1: Backup JSON, Step 2: Exact 'XÓA DỮ LIỆU' text).
  */
+/**
+ * Kiểm tra chuỗi xác nhận xóa dữ liệu bán hàng.
+ * Chuẩn hóa Unicode NFC, gom khoảng trắng, không phân biệt hoa/thường
+ * và chấp nhận cả 2 kiểu đặt dấu tiếng Việt: "XÓA DỮ LIỆU" (cũ/Windows) và "XOÁ DỮ LIỆU" (mới/macOS/iOS).
+ */
+export function isValidDeleteConfirmation(value) {
+  if (typeof value !== 'string') return false;
+  const normalized = value.normalize('NFC').replace(/\s+/g, ' ').trim().toUpperCase();
+  return normalized === 'XÓA DỮ LIỆU' || normalized === 'XOÁ DỮ LIỆU';
+}
+
 export default function DataCleanupSection() {
   const {
     orderHistory = [],
@@ -165,8 +176,10 @@ export default function DataCleanupSection() {
   };
 
   // Step 4 (Modal Step 2): Execute Irreversible Deletion
+  const isConfirmTextValid = isValidDeleteConfirmation(confirmDeleteText);
+
   const handleExecuteDelete = async () => {
-    if (!isConfirmedChecked || confirmDeleteText.trim() !== 'XÓA DỮ LIỆU' || isDeleting || preview.count === 0) return;
+    if (!isConfirmedChecked || !isConfirmTextValid || isDeleting || preview.count === 0) return;
 
     setIsDeleting(true);
     try {
@@ -754,16 +767,21 @@ export default function DataCleanupSection() {
                       onChange={(e) => setConfirmDeleteText(e.target.value)}
                       placeholder="Nhập XÓA DỮ LIỆU"
                       className={`w-full px-3 py-2.5 rounded-xl text-xs font-black text-center tracking-wider transition-all ${
-                        confirmDeleteText.trim() === 'XÓA DỮ LIỆU'
+                        isConfirmTextValid
                           ? 'border-2 border-emerald-500 bg-emerald-50/60 text-emerald-900 shadow-xs'
                           : 'border border-gray-300 bg-white text-gray-900'
                       }`}
                       autoComplete="off"
                     />
-                    {confirmDeleteText.trim() === 'XÓA DỮ LIỆU' && (
+                    {isConfirmTextValid && (
                       <Check className="w-4 h-4 text-emerald-600 absolute right-3 top-3" />
                     )}
                   </div>
+                  {confirmDeleteText.trim().length > 0 && !isConfirmTextValid && (
+                    <p className="text-[10.5px] font-semibold text-rose-600">
+                      Vui lòng nhập đúng cụm từ XÓA DỮ LIỆU (hỗ trợ cả XOÁ DỮ LIỆU).
+                    </p>
+                  )}
                 </div>
 
                 {/* Explicit Confirmation Checkbox */}
@@ -795,7 +813,7 @@ export default function DataCleanupSection() {
                   <button
                     type="button"
                     data-testid="cleanup-execute-delete-btn"
-                    disabled={!isConfirmedChecked || confirmDeleteText.trim() !== 'XÓA DỮ LIỆU' || isDeleting || preview.count === 0}
+                    disabled={!isConfirmedChecked || !isConfirmTextValid || isDeleting || preview.count === 0}
                     onClick={handleExecuteDelete}
                     className="touch-target btn-press flex-1 py-3 bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-black text-xs transition-all shadow-[0_6px_16px_-2px_rgba(225,29,72,0.35)] flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
                   >

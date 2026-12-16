@@ -198,18 +198,18 @@ describe('Supabase Sales Data Deletion & Admin Synchronization', () => {
       assert.ok(code.includes('cleanup-confirm-input'), 'Must provide text input for confirmation');
     });
 
-    test('3.2 - Confirmation requires exact string "XÓA DỮ LIỆU" to enable deletion', () => {
+    test('3.2 - Confirmation supports both "XÓA DỮ LIỆU" and "XOÁ DỮ LIỆU" (NFC/NFD, case-insensitive) to enable deletion', () => {
       const sectionPath = path.resolve('src/components/management/DataCleanupSection.jsx');
       const code = fs.readFileSync(sectionPath, 'utf8');
 
       assert.ok(
-        code.includes("confirmDeleteText.trim() === 'XÓA DỮ LIỆU'") ||
-        code.includes("confirmDeleteText.trim() !== 'XÓA DỮ LIỆU'"),
-        'Code must check exact string XÓA DỮ LIỆU'
+        code.includes('export function isValidDeleteConfirmation') &&
+        code.includes("normalized === 'XÓA DỮ LIỆU' || normalized === 'XOÁ DỮ LIỆU'"),
+        'Code must validate both XÓA DỮ LIỆU and XOÁ DỮ LIỆU with Unicode NFC normalization'
       );
       assert.ok(
-        code.includes('disabled={!isConfirmedChecked || confirmDeleteText.trim() !== \'XÓA DỮ LIỆU\''),
-        'Delete button must be disabled until exact string is entered and checkbox checked'
+        code.includes('disabled={!isConfirmedChecked || !isConfirmTextValid || isDeleting || preview.count === 0}'),
+        'Delete button must be disabled until valid confirmation text is entered and checkbox checked'
       );
     });
 
